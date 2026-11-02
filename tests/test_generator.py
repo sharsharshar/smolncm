@@ -1,0 +1,341 @@
+"""Generator mechanics tests (DESIGN.md, "how we'll know it works")."""
+
+import pytest
+import torch
+
+from conftest import padded_answers
+from ncm_llm.generator import (
+    GenerationSettings,
+    GeneratorBatch,
+    GeneratorOutput,
+    LevelBlock,
+    NCMGenerator,
+    build_teacher_inputs,
+    generate,
+    generator_loss,
+    teacher_forward,
+)
+from ncm_llm.generator.generate import percentile_regions
+from ncm_llm.generator.layout import build_layout
+from ncm_llm.generator.teacher import IGNORE
+from ncm_llm.tokenizer import NCMTokenizer
+
+
+def make_batch(config, true_regions, canvas_regions, prompt_lens, labeled=True, seed=0) -> GeneratorBatch:
+    generator = torch.Generator().manual_seed(seed)
+    batch, width = len(true_regions), max(max(true_regions), max(canvas_regions))
+    region = config.region_size
+    prompt = torch.randint(1, config.vocab_size, (batch, max(prompt_lens)), generator=generator)
+    prompt = torch.where(torch.arange(prompt.shape[1]) < torch.tensor(prompt_lens)[:, None], prompt, config.pad_id)
+    answer = torch.full((batch, width * region), config.pad_id)
+    for row, regions in enumerate(true_regions):
+        length = regions * region - int(torch.randint(0, region, (1,), generator=generator))
+        answer[row, :length] = torch.randint(1, config.vocab_size, (length,), generator=generator)
+    return GeneratorBatch(
+        prompt=prompt,
+        prompt_len=torch.tensor(prompt_lens),
+        answer=answer,
+        true_regions=torch.tensor(true_regions),
+        canvas_regions=torch.tensor(canvas_regions),
+        length_labeled=torch.full((batch,), labeled),
+    )
+
+
+@pytest.fixture
+def tokenizer(tiny_config):
+    torch.manual_seed(0)
+    tok = NCMTokenizer(tiny_config).eval()
+    tok.init_codebooks(padded_answers(tiny_config, batch=16, regions=4, seed=0))
+    return tok
+
+
+def segment_sees(layout, query: slice, key: slice) -> bool:
+    return bool(layout.mask[0, query, key].any())
+
+
+def test_mask_matches_the_grid():
+    ones = lambda n: torch.ones(1, n, dtype=torch.bool)  # noqa: E731
+    layout = build_layout(torch.tensor([3]), 3, True, [(4, ones(2)), (2, ones(4))])
+    question, level0 = slice(0, 3), layout.level0
+    first, second = layout.blocks
+    assert layout.mask[0, question, question].all()
+    for seen_by_question in (level0, first, second):
+        assert not segment_sees(layout, question, seen_by_question)
+    for segment in (level0, first, second):
+        assert layout.mask[0, segment, question].all() and layout.mask[0, segment, segment].all()
+    for a, b in ((level0, first), (first, second), (second, first), (first, level0)):
+        assert not segment_sees(layout, a, b)
+
+
+def test_padding_and_trimmed_positions_are_hidden():
+    layout = build_layout(torch.tensor([2]), 3, False, [(1, torch.tensor([[True, False]]))])
+    padded_prompt, dead = 2, layout.blocks[0].start + 1
+    for key in (padded_prompt, dead):
+        others = [q for q in range(layout.mask.shape[1]) if q != key]
+        assert not layout.mask[0, others, key].any()
+
+
+def test_positions_sit_in_the_middle_of_what_they_cover():
+    blocks = [(32, torch.ones(1, 4)), (16, torch.ones(1, 8)), (1, torch.ones(1, 128))]
+    layout = build_layout(torch.tensor([20]), 20, False, blocks)
+    level1, level2, level4 = (layout.positions[0, s] for s in layout.blocks)
+    assert level1.tolist() == [35.5, 67.5, 99.5, 131.5]
+    assert level2[:2].tolist() == [27.5, 43.5]
+    assert level4.tolist() == [float(p) for p in range(20, 148)]
+
+
+def random_blocks(config, regions, seed):
+    generator = torch.Generator().manual_seed(seed)
+    blocks = []
+    for level, per_region in enumerate(config.schedule):
+        canvas = torch.randn(1, regions * per_region, config.canvas_dim, generator=generator)
+        blocks.append(LevelBlock(level, canvas, torch.ones(1, regions * per_region, dtype=torch.bool)))
+    return blocks
+
+
+def test_blocks_are_isolated_from_each_other(tiny_generator_config):
+    torch.manual_seed(0)
+    model = NCMGenerator(tiny_generator_config).eval()
+    prompt, prompt_len = torch.randint(1, 32, (1, 5)), torch.tensor([5])
+    blocks = random_blocks(tiny_generator_config, regions=3, seed=1)
+    before = model(prompt, prompt_len, blocks, with_level0=True)
+
+    changed = list(blocks)
+    changed[2] = LevelBlock(2, blocks[2].canvas + 1.0, blocks[2].valid)
+    after = model(prompt, prompt_len, changed, with_level0=True)
+
+    assert torch.equal(before.level0_logits, after.level0_logits)
+    for level in (0, 1, 3):
+        assert torch.equal(before.level_logits[level], after.level_logits[level]), f"level {level + 1} moved"
+    assert not torch.equal(before.level_logits[2], after.level_logits[2])
+
+
+def test_level1_positions_differ_even_with_an_empty_prompt(tiny_generator_config):
+    # Regression: with no prompt and an empty canvas, every level-1 position used to produce
+    # the same output, so regions could never get different gists.
+    torch.manual_seed(0)
+    model = NCMGenerator(tiny_generator_config).eval()
+    empty_canvas = LevelBlock(0, torch.zeros(1, 3, tiny_generator_config.canvas_dim), torch.ones(1, 3, dtype=torch.bool))
+    logits = model(torch.zeros(1, 0, dtype=torch.long), torch.tensor([0]), [empty_canvas], with_level0=False)
+    level1 = logits.level_logits[0][0]
+    assert (level1 - level1[0]).abs().max() > 1e-5
+
+
+def test_changing_the_question_changes_every_level(tiny_generator_config):
+    torch.manual_seed(0)
+    model = NCMGenerator(tiny_generator_config).eval()
+    blocks = random_blocks(tiny_generator_config, regions=2, seed=1)
+    prompt_len = torch.tensor([5])
+    before = model(torch.full((1, 5), 3), prompt_len, blocks, with_level0=True)
+    after = model(torch.full((1, 5), 4), prompt_len, blocks, with_level0=True)
+    assert not torch.allclose(before.level0_logits, after.level0_logits)
+    for a, b in zip(before.level_logits, after.level_logits):
+        assert not torch.allclose(a, b)
+
+
+def test_teacher_labels_for_exact_blank_and_more(tiny_generator_config, tokenizer):
+    config = tiny_generator_config
+    batch = make_batch(config, true_regions=[2, 2, 3], canvas_regions=[2, 3, 2], prompt_lens=[4, 2, 3])
+    inputs = build_teacher_inputs(batch, tokenizer, config, corrupt=False)
+    codes = tokenizer.encode(batch.answer)
+    level1 = inputs.labels[0]
+
+    assert level1[0, :2].tolist() == codes[0][0, :2].tolist() and level1[0, 2] == IGNORE  # exact
+    assert level1[1, :2].tolist() == codes[0][1, :2].tolist() and level1[1, 2] == config.blank_id
+    assert level1[2, 0] == codes[0][2, 0] and level1[2, 1] == config.more_id and level1[2, 2] == IGNORE
+    for level in range(1, config.num_levels):
+        per_region = config.schedule[level]
+        labels, valid = inputs.labels[level], inputs.valid[level]
+        assert (labels[2] == IGNORE).all() and not valid[2].any(), "fine levels never learn from MORE"
+        for row in (0, 1):  # both keep 2 regions; the third is padding or trimmed
+            assert valid[row, : 2 * per_region].all() and not valid[row, 2 * per_region :].any()
+    assert inputs.level0_labels.tolist() == [1, 1, 2]
+
+
+def test_corruption_changes_the_input_canvas_but_not_the_targets(tiny_generator_config, tokenizer):
+    from dataclasses import replace
+
+    config = replace(tiny_generator_config, corruption=(1.0, 1.0, 1.0))
+    batch = make_batch(config, true_regions=[3], canvas_regions=[3], prompt_lens=[2])
+    clean = build_teacher_inputs(batch, tokenizer, config, corrupt=False)
+    damaged = build_teacher_inputs(batch, tokenizer, config, corrupt=True, generator=torch.Generator().manual_seed(0))
+    assert not torch.allclose(clean.canvases[1], damaged.canvases[1])
+    assert all(torch.equal(a, b) for a, b in zip(clean.labels, damaged.labels))
+
+
+def test_tiny_generator_memorizes_a_few_examples(tiny_generator_config, tokenizer):
+    torch.manual_seed(0)
+    config = tiny_generator_config
+    model = NCMGenerator(config).train()
+    batch = make_batch(config, [1, 2, 3, 4, 2, 3, 4, 1], [1, 2, 3, 4, 2, 3, 4, 1], [3, 5, 0, 2, 4, 1, 6, 3], seed=1)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-3)
+    for _ in range(250):
+        loss = generator_loss(*teacher_forward(model, tokenizer, batch, corrupt=False)).total
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+
+    model.eval()
+    output, inputs = teacher_forward(model, tokenizer, batch, corrupt=False)
+    for level, (logits, labels) in enumerate(zip(output.level_logits, inputs.labels)):
+        graded = labels != IGNORE
+        accuracy = (logits.argmax(-1)[graded] == labels[graded]).float().mean().item()
+        assert accuracy > 0.95, f"level {level + 1} accuracy {accuracy:.2f}"
+    assert torch.equal(output.level0_logits.argmax(-1), inputs.level0_labels)
+
+
+class ScriptedModel:
+    """Stands in for the generator: level 0 asks for a fixed size, level 1 returns scripted picks."""
+
+    def __init__(self, config, level0_regions, sketches):
+        self.config, self.level0_regions, self.sketches = config, level0_regions, list(sketches)
+
+    def encode_prompt(self, prompt, prompt_len):
+        return "cached question"
+
+    def __call__(self, prompt, prompt_len, blocks, with_level0, cache=None, attention="sdpa"):
+        if with_level0:
+            logits = torch.full((1, self.config.max_regions), -10.0)
+            logits[0, self.level0_regions - 1] = 10.0
+            return GeneratorOutput(logits, ())
+        block = blocks[0]
+        count = block.canvas.shape[1]
+        options = self.config.codebook_sizes[block.level] + (2 if block.level == 0 else 0)
+        logits = torch.zeros(1, count, options)
+        if block.level == 0:
+            wanted = self.sketches.pop(0)
+            assert len(wanted) == count, f"sketch for {len(wanted)} regions, canvas has {count}"
+            logits[0, torch.arange(count), torch.tensor(wanted)] = 10.0
+        return GeneratorOutput(None, (logits,))
+
+
+GREEDY = GenerationSettings(percentile=0.5, temperatures=(0.0, 0.0, 0.0, 0.0))
+
+
+def test_generation_grows_on_more_then_trims_on_blank(tiny_generator_config, tokenizer):
+    config = tiny_generator_config
+    model = ScriptedModel(config, level0_regions=2, sketches=[[5, config.more_id], [5, 6, config.blank_id, 7]])
+    result = generate(model, tokenizer, [3, 4, 5], GREEDY)
+    assert (result.level0_regions, result.more_fired, result.regions) == (2, 1, 2)
+    assert result.generator_passes == 1 + 2 + (config.num_levels - 1)
+    assert len(result.tokens) <= 2 * config.region_size
+
+
+def test_more_only_counts_in_the_last_position(tiny_generator_config, tokenizer):
+    config = tiny_generator_config
+    model = ScriptedModel(config, level0_regions=3, sketches=[[config.more_id, config.more_id, 4]])
+    result = generate(model, tokenizer, [3], GREEDY)
+    assert (result.more_fired, result.regions) == (0, 3)
+
+
+def test_more_is_ignored_once_growth_is_used_up(tiny_generator_config, tokenizer):
+    from dataclasses import replace
+
+    config = tiny_generator_config
+    model = ScriptedModel(config, level0_regions=3, sketches=[[3, 4, config.more_id]])
+    result = generate(model, tokenizer, [3], replace(GREEDY, max_more=0))
+    assert (result.more_fired, result.regions) == (0, 3)
+
+
+def test_generation_runs_end_to_end_with_a_real_model(tiny_generator_config, tokenizer):
+    torch.manual_seed(0)
+    model = NCMGenerator(tiny_generator_config).eval()
+    result = generate(model, tokenizer, [3, 4, 5], GenerationSettings(seed=0, max_more=0))
+    assert 1 <= result.regions <= result.level0_regions <= tiny_generator_config.max_regions
+    assert result.generator_passes == 1 + 1 + (tiny_generator_config.num_levels - 1)
+    assert all(0 < t < tiny_generator_config.vocab_size for t in result.tokens)
+
+
+def test_percentile_picks_the_first_region_count_reaching_it():
+    probs = torch.tensor([0.1, 0.2, 0.4, 0.3])
+    assert percentile_regions(probs, 0.5) == 3
+    assert percentile_regions(probs, 0.75) == 4
+    assert percentile_regions(probs, 1.0) == 4
+
+
+def test_cached_question_gives_the_same_outputs(tiny_generator_config):
+    torch.manual_seed(0)
+    model = NCMGenerator(tiny_generator_config).eval()
+    prompt, prompt_len = torch.randint(1, 32, (2, 6)), torch.tensor([6, 3])
+    blocks = [LevelBlock(b.level, b.canvas.expand(2, -1, -1), b.valid.expand(2, -1))
+              for b in random_blocks(tiny_generator_config, regions=2, seed=1)]
+    cache = model.encode_prompt(prompt, prompt_len)
+    for subset, with_level0 in (([], True), (blocks[:1], False), (blocks[2:3], False), (blocks, True)):
+        full = model(prompt, prompt_len, subset, with_level0)
+        cached = model(None, None, subset, with_level0, cache=cache)
+        if with_level0:
+            assert torch.allclose(full.level0_logits, cached.level0_logits, atol=1e-5)
+        for a, b in zip(full.level_logits, cached.level_logits):
+            assert torch.allclose(a, b, atol=1e-5)
+
+
+def test_flex_attention_matches_the_dense_mask(tiny_generator_config):
+    torch.manual_seed(0)
+    model = NCMGenerator(tiny_generator_config).eval()
+    prompt, prompt_len = torch.randint(1, 32, (2, 5)), torch.tensor([5, 2])
+    blocks = random_blocks(tiny_generator_config, regions=3, seed=2)
+    blocks = [LevelBlock(b.level, b.canvas.expand(2, -1, -1), b.valid.expand(2, -1).clone()) for b in blocks]
+    blocks[3].valid[1, 8:] = False  # some trimmed positions, as after BLANK
+    with torch.no_grad():  # FlexAttention has no backward on CPU; training uses it on GPU only
+        dense = model(prompt, prompt_len, blocks, with_level0=True, attention="sdpa")
+        flex = model(prompt, prompt_len, blocks, with_level0=True, attention="flex")
+    assert torch.allclose(dense.level0_logits, flex.level0_logits, atol=1e-4)
+    for level, (a, b) in enumerate(zip(dense.level_logits, flex.level_logits)):
+        valid = blocks[level].valid
+        assert torch.allclose(a[valid], b[valid], atol=1e-4), f"level {level + 1}"
+
+
+def test_cached_and_uncached_generation_agree(tiny_generator_config, tokenizer):
+    from dataclasses import replace
+
+    torch.manual_seed(0)
+    model = NCMGenerator(tiny_generator_config).eval()
+    settings = GenerationSettings(seed=3, max_more=0)
+    cached = generate(model, tokenizer, [3, 4, 5], settings)
+    uncached = generate(model, tokenizer, [3, 4, 5], replace(settings, use_cache=False))
+    assert cached == uncached
+
+
+def test_loss_weighting_by_code_counts_every_code_once(tiny_generator_config, tokenizer):
+    torch.manual_seed(0)
+    model = NCMGenerator(tiny_generator_config).eval()
+    batch = make_batch(tiny_generator_config, [2, 3], [2, 3], [3, 2], labeled=False)
+    output, inputs = teacher_forward(model, tokenizer, batch, corrupt=False)
+    by_level = generator_loss(output, inputs, weighting="level")
+    by_code = generator_loss(output, inputs, weighting="code")
+    counts = [int((labels != IGNORE).sum()) for labels in inputs.labels]
+    expected = sum(float(loss) * n for loss, n in zip(by_level.levels, counts)) / sum(counts)
+    assert abs(float(by_code.total) - expected) < 1e-5
+    assert abs(float(by_level.total) - sum(float(x) for x in by_level.levels) / 4) < 1e-5
+
+
+def test_region_sticker_separates_regions_without_a_start_token(tiny_generator_config):
+    from dataclasses import replace
+
+    torch.manual_seed(0)
+    model = NCMGenerator(replace(tiny_generator_config, region_sticker=True)).eval()
+    empty_canvas = LevelBlock(0, torch.zeros(1, 3, tiny_generator_config.canvas_dim), torch.ones(1, 3, dtype=torch.bool))
+    level1 = model(torch.zeros(1, 0, dtype=torch.long), torch.tensor([0]), [empty_canvas], with_level0=False).level_logits[0][0]
+    assert (level1 - level1[0]).abs().max() > 1e-4
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU (run with .venv-gpu)")
+def test_flex_training_step_on_gpu_matches_dense(tiny_generator_config, tokenizer):
+    from dataclasses import replace
+
+    torch.manual_seed(0)
+    # Compiled FlexAttention needs heads at least 16 wide (the real model's are 64).
+    model = NCMGenerator(replace(tiny_generator_config, dim=64)).cuda().train()
+    tokenizer = tokenizer.cuda()
+    batch = make_batch(tiny_generator_config, [2, 3, 1], [2, 4, 1], [3, 0, 5])
+    batch = GeneratorBatch(*(t.cuda() for t in (batch.prompt, batch.prompt_len, batch.answer, batch.true_regions,
+                                                  batch.canvas_regions, batch.length_labeled)))
+    losses, grads = {}, {}
+    for attention in ("sdpa", "flex"):
+        model.zero_grad()
+        loss = generator_loss(*teacher_forward(model, tokenizer, batch, corrupt=False, attention=attention)).total
+        loss.backward()
+        losses[attention] = float(loss)
+        grads[attention] = torch.cat([p.grad.flatten() for p in model.parameters() if p.grad is not None])
+    assert abs(losses["sdpa"] - losses["flex"]) < 1e-3
+    assert torch.allclose(grads["sdpa"], grads["flex"], atol=1e-3)

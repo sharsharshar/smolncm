@@ -1,0 +1,98 @@
+import pytest
+import torch
+
+from conftest import padded_answers
+from ncm_llm.tokenizer import MultiscaleQuantizer, NCMTokenizer, TokenizerConfig
+from ncm_llm.tokenizer.kmeans import kmeans
+
+
+def test_regions_are_independent(tiny_config):
+    torch.manual_seed(0)
+    tokenizer = NCMTokenizer(tiny_config).eval()
+    tokens = padded_answers(tiny_config, batch=16, regions=4, seed=1)
+    tokenizer.init_codebooks(tokens)
+
+    full = tokenizer.encode(tokens)
+    first_three = tokenizer.encode(tokens[:, : 3 * tiny_config.region_size])
+
+    for level, positions in enumerate(tiny_config.schedule):
+        assert torch.equal(full[level][:, : 3 * positions], first_three[level]), f"level {level + 1}"
+
+
+def test_shapes_loss_and_gradients(tiny_config):
+    torch.manual_seed(0)
+    tokenizer = NCMTokenizer(tiny_config).train()
+    tokens = padded_answers(tiny_config, batch=4, regions=3, seed=2)
+
+    out = tokenizer(tokens)
+
+    assert out.logits.shape == (4, 24, tiny_config.vocab_size)
+    assert [ids.shape for ids in out.ids] == [(4, 3), (4, 6), (4, 12), (4, 24)]
+    assert torch.isfinite(out.loss)
+    out.loss.backward()
+    assert tokenizer.embedding.weight.grad is not None
+    assert tokenizer.embedding.weight.grad.abs().sum() > 0
+
+
+def test_decode_accepts_partial_levels(tiny_config):
+    tokenizer = NCMTokenizer(tiny_config).eval()
+    tokens = padded_answers(tiny_config, batch=2, regions=2, seed=3)
+    ids = tokenizer.encode(tokens)
+    for levels in range(1, tiny_config.num_levels + 1):
+        assert tokenizer.decode(ids[:levels]).shape == (2, 16, tiny_config.vocab_size)
+
+
+@pytest.mark.parametrize("length", [0, 12, 40])
+def test_rejects_lengths_that_are_not_whole_regions(tiny_config, length):
+    tokenizer = NCMTokenizer(tiny_config)
+    with pytest.raises(ValueError):
+        tokenizer.encode(torch.zeros(1, length, dtype=torch.long))
+
+
+def test_config_rejects_schedule_not_ending_at_one_token_per_position():
+    with pytest.raises(ValueError):
+        TokenizerConfig(schedule=(1, 2, 8, 16))
+
+
+def test_learns_to_reconstruct(tiny_config):
+    torch.manual_seed(0)
+    tokenizer = NCMTokenizer(tiny_config).train()
+    tokens = padded_answers(tiny_config, batch=64, regions=4, seed=4)
+    tokenizer.init_codebooks(tokens)
+    optimizer = torch.optim.AdamW(tokenizer.parameters(), lr=3e-3)
+
+    for _ in range(300):
+        loss = tokenizer(tokens).loss
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+
+    tokenizer.eval()
+    accuracy = (tokenizer(tokens).logits.argmax(-1) == tokens).float().mean().item()
+    assert accuracy > 0.95, f"reconstruction accuracy {accuracy:.3f}"
+
+
+def test_kmeans_finds_separated_clusters():
+    generator = torch.Generator().manual_seed(0)
+    means = torch.tensor([[0.0, 0.0], [10.0, 0.0], [0.0, 10.0]])
+    points = torch.cat([m + 0.1 * torch.randn(200, 2, generator=generator) for m in means])
+
+    centers = kmeans(points, k=3, generator=generator)
+
+    for mean in means:
+        assert (centers - mean).norm(dim=1).min() < 0.1
+
+
+def test_dead_entries_move_onto_the_data():
+    quantizer = MultiscaleQuantizer(
+        dim=2, group_sizes=(1,), codebook_sizes=(4,), ema_decay=0.5, dead_fraction=0.5, restart_every=1
+    )
+    quantizer.set_codebook(0, torch.tensor([[0.0, 0.0], [1.0, 1.0], [100.0, 100.0], [-100.0, 100.0]]))
+    generator = torch.Generator().manual_seed(0)
+    data = torch.cat([torch.zeros(1, 32, 2), torch.ones(1, 32, 2)], dim=1)
+    data = data + 0.05 * torch.randn(data.shape, generator=generator)
+
+    for _ in range(10):
+        quantizer(data, update=True)
+
+    assert quantizer.codebook(0).abs().max() < 2.0

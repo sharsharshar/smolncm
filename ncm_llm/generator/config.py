@@ -1,0 +1,89 @@
+"""Hyperparameters for the NCM generator. Every default is a decision in DESIGN.md."""
+
+from dataclasses import dataclass, replace
+
+from ncm_llm.tokenizer.config import TokenizerConfig
+
+
+@dataclass(frozen=True)
+class GeneratorConfig:
+    # Transformer body: SmolLM2-135M's shape, so the AR comparison differs only in method.
+    vocab_size: int = 49_152
+    dim: int = 576
+    layers: int = 30
+    heads: int = 9
+    kv_heads: int = 3
+    ffn_dim: int = 1536
+    rope_theta: float = 10_000.0
+    norm_eps: float = 1e-5
+    init_std: float = 0.02
+    # Canvas layout, copied from the tokenizer it was trained against.
+    canvas_dim: int = 384
+    region_size: int = 32
+    max_regions: int = 16
+    schedule: tuple[int, ...] = (1, 2, 8, 32)
+    codebook_sizes: tuple[int, ...] = (4096, 4096, 4096, 4096)
+    pad_id: int = 0
+    # Every question starts with this token, so even an empty prompt gives level 1 something
+    # at a fixed spot to measure distance from. SmolLM2 uses end-of-text (id 0) as its start
+    # token too; it never gets confused with padding, which is hidden by prompt_len.
+    start_id: int = 0
+    # Share of each level's codes swapped for random ones on the input canvas (levels 1..K-1).
+    corruption: tuple[float, ...] = (0.65, 0.5, 0.35)
+    # "level": every level counts equally in the loss (default); "code": every code does.
+    loss_weighting: str = "level"
+    # Ablation (fix B): also add a learned "which region" vector to every canvas position.
+    region_sticker: bool = False
+
+    def __post_init__(self) -> None:
+        _validate(self)
+
+    @classmethod
+    def for_tokenizer(cls, tokenizer: TokenizerConfig, **overrides) -> "GeneratorConfig":
+        """A generator whose canvas layout matches `tokenizer` exactly."""
+        base = cls(
+            vocab_size=tokenizer.vocab_size,
+            canvas_dim=tokenizer.dim,
+            region_size=tokenizer.region_size,
+            max_regions=tokenizer.max_regions,
+            schedule=tokenizer.schedule,
+            codebook_sizes=tokenizer.codebook_sizes,
+            pad_id=tokenizer.pad_id,
+            corruption=cls.corruption[: tokenizer.num_levels - 1],
+        )
+        return replace(base, **overrides)
+
+    @property
+    def num_levels(self) -> int:
+        return len(self.schedule)
+
+    @property
+    def group_sizes(self) -> tuple[int, ...]:
+        """Tokens covered by one position at each level."""
+        return tuple(self.region_size // positions for positions in self.schedule)
+
+    @property
+    def blank_id(self) -> int:
+        """BLANK and MORE are two extra options at the end of level 1's menu."""
+        return self.codebook_sizes[0]
+
+    @property
+    def more_id(self) -> int:
+        return self.codebook_sizes[0] + 1
+
+
+def _validate(config: GeneratorConfig) -> None:
+    if config.dim % config.heads or config.heads % config.kv_heads:
+        raise ValueError("dim must divide into heads, and heads into kv_heads groups")
+    if (config.dim // config.heads) % 2:
+        raise ValueError("head size must be even for rotary positions")
+    if len(config.codebook_sizes) != len(config.schedule):
+        raise ValueError("need one codebook size per level")
+    if len(config.corruption) != len(config.schedule) - 1:
+        raise ValueError("need one corruption rate per level except the last")
+    if any(not 0.0 <= rate <= 1.0 for rate in config.corruption):
+        raise ValueError(f"corruption rates must be in [0, 1], got {config.corruption}")
+    if any(config.region_size % positions for positions in config.schedule):
+        raise ValueError("every schedule entry must divide region_size")
+    if config.loss_weighting not in ("level", "code"):
+        raise ValueError(f"loss_weighting must be 'level' or 'code', got {config.loss_weighting!r}")

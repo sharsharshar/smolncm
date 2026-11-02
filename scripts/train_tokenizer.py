@@ -1,0 +1,48 @@
+"""Train the NCM tokenizer on data from prepare_tokenizer_data.py.
+
+Local smoke run:  uv run python scripts/train_tokenizer.py --steps 20 --eval-every 20 --tokens-per-batch 2048 --eval-tokens-per-batch 512
+H100:             python scripts/train_tokenizer.py --tokens-per-batch 65536
+"""
+
+import argparse
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from ncm_llm.tokenizer import TokenizerConfig  # noqa: E402
+from ncm_llm.tokenizer.train import TrainConfig, train  # noqa: E402
+
+
+def main() -> None:
+    defaults = TrainConfig()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--data", type=Path, default=Path("data/tokenizer"))
+    parser.add_argument("--out", type=Path, default=Path("checkpoints/tokenizer"))
+    parser.add_argument("--steps", type=int, default=defaults.steps)
+    parser.add_argument("--tokens-per-batch", type=int, default=defaults.tokens_per_batch)
+    parser.add_argument("--lr", type=float, default=defaults.lr)
+    parser.add_argument("--warmup-steps", type=int, default=defaults.warmup_steps)
+    parser.add_argument("--eval-every", type=int, default=defaults.eval_every)
+    parser.add_argument("--eval-tokens-per-batch", type=int, default=defaults.eval_tokens_per_batch)
+    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    args = parser.parse_args()
+
+    train_config = replace(
+        defaults,
+        steps=args.steps,
+        tokens_per_batch=args.tokens_per_batch,
+        lr=args.lr,
+        warmup_steps=min(args.warmup_steps, args.steps),
+        eval_every=args.eval_every,
+        eval_tokens_per_batch=args.eval_tokens_per_batch,
+    )
+    metrics = train(TokenizerConfig(), train_config, args.data, args.out, args.device)
+    print("final:", metrics)
+
+
+if __name__ == "__main__":
+    main()

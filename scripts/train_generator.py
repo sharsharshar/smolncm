@@ -1,0 +1,54 @@
+"""Train the NCM generator: pretraining first, then SFT starting from the pretraining checkpoint.
+
+Local smoke run:  uv run python scripts/train_generator.py --stage pretrain --steps 10 --eval-every 10 --tokens-per-batch 2048 --layers 2
+H100:             python scripts/train_generator.py --stage pretrain
+                  python scripts/train_generator.py --stage sft --init-from checkpoints/generator-pretrain/generator.pt
+"""
+
+import argparse
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from ncm_llm.generator.train import GeneratorTrainConfig, train_generator  # noqa: E402
+
+
+def main() -> None:
+    defaults = GeneratorTrainConfig()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--stage", choices=("pretrain", "sft"), required=True)
+    parser.add_argument("--tokenizer", type=Path, default=Path("checkpoints/tokenizer/tokenizer.pt"))
+    parser.add_argument("--data", type=Path, default=None, help="default: data/generator/<stage>")
+    parser.add_argument("--out", type=Path, default=None, help="default: checkpoints/generator-<stage>")
+    parser.add_argument("--init-from", type=Path, default=None)
+    parser.add_argument("--steps", type=int, default=defaults.steps)
+    parser.add_argument("--tokens-per-batch", type=int, default=defaults.tokens_per_batch)
+    parser.add_argument("--lr", type=float, default=defaults.lr)
+    parser.add_argument("--warmup-steps", type=int, default=defaults.warmup_steps)
+    parser.add_argument("--eval-every", type=int, default=defaults.eval_every)
+    parser.add_argument("--eval-tokens-per-batch", type=int, default=defaults.eval_tokens_per_batch)
+    parser.add_argument("--layers", type=int, default=None, help="override depth, for quick local runs only")
+    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    args = parser.parse_args()
+
+    if args.stage == "sft" and args.init_from is None:
+        print("warning: SFT without --init-from trains from scratch", file=sys.stderr)
+    train_config = replace(
+        defaults, stage=args.stage, steps=args.steps, tokens_per_batch=args.tokens_per_batch, lr=args.lr,
+        warmup_steps=min(args.warmup_steps, args.steps), eval_every=args.eval_every,
+        eval_tokens_per_batch=args.eval_tokens_per_batch,
+    )
+    overrides = {"layers": args.layers} if args.layers else None
+    metrics = train_generator(
+        train_config, args.tokenizer, args.data or Path("data/generator") / args.stage,
+        args.out or Path("checkpoints") / f"generator-{args.stage}", args.device, args.init_from, overrides,
+    )
+    print("final:", metrics)
+
+
+if __name__ == "__main__":
+    main()

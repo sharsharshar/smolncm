@@ -1,0 +1,120 @@
+"""The inference loop: level 0 picks a size, level 1 sketches (BLANK trims, MORE grows),
+levels 2..K refine, and the tokenizer's decoder writes the words."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import torch
+from torch import Tensor
+
+from ncm_llm.generator.model import LevelBlock, NCMGenerator
+from ncm_llm.tokenizer import NCMTokenizer
+from ncm_llm.tokenizer.multiscale import shrink
+
+
+@dataclass(frozen=True)
+class GenerationSettings:
+    percentile: float = 0.7  # point of level 0's distribution to take as the canvas size
+    regions_override: int | None = None  # skip level 0; max_regions reproduces fixed-L NCM
+    more_growth: int = 2  # regions added each time MORE fires
+    max_more: int = 3
+    temperatures: tuple[float, ...] = (1.0, 0.8, 0.5, 0.0)  # sample the plan, pick the words
+    seed: int | None = None
+    use_cache: bool = True  # compute the question once and reuse it at every level
+
+
+@dataclass(frozen=True)
+class Generation:
+    tokens: list[int]  # the answer, cut at the first PAD
+    level0_regions: int  # canvas size level 0 (or the override) asked for
+    regions: int  # regions left after MORE and BLANK
+    more_fired: int
+    generator_passes: int
+
+
+@torch.no_grad()
+def generate(
+    model: NCMGenerator, tokenizer: NCMTokenizer, prompt_ids: Sequence[int], settings: GenerationSettings
+) -> Generation:
+    config = model.config
+    if len(settings.temperatures) != config.num_levels:
+        raise ValueError(f"need one temperature per level ({config.num_levels})")
+    device = tokenizer.embedding.weight.device
+    rng = torch.Generator(device=device).manual_seed(settings.seed) if settings.seed is not None else None
+    prompt = torch.tensor([list(prompt_ids)], dtype=torch.long, device=device)
+    prompt_len = torch.tensor([prompt.shape[1]], device=device)
+    run = _Runner(model, prompt, prompt_len, settings.use_cache)
+    passes = 0
+
+    if settings.regions_override is not None:
+        regions = settings.regions_override
+    else:
+        probs = run([], with_level0=True).level0_logits.softmax(dim=-1)[0]
+        regions, passes = percentile_regions(probs, settings.percentile), passes + 1
+    asked = regions
+
+    more_fired = 0
+    while True:
+        allow_more = more_fired < settings.max_more and regions < config.max_regions
+        level1, passes = _sketch(run, config, regions, allow_more, settings, rng), passes + 1
+        if allow_more and int(level1[-1]) == config.more_id:
+            regions, more_fired = min(config.max_regions, regions + settings.more_growth), more_fired + 1
+            continue
+        break
+    blank = (level1 == config.blank_id).nonzero()
+    if len(blank):
+        regions = int(blank[0]) // config.schedule[0]
+    ids = [level1[: regions * config.schedule[0]][None]]
+
+    for level in range(1, config.num_levels):
+        canvas = shrink(tokenizer.quantizer.canvas_from_ids(ids), config.group_sizes[level])
+        logits = run.level(level, canvas)
+        ids.append(_pick(logits, settings.temperatures[level], rng)[None])
+        passes += 1
+
+    tokens = tokenizer.decode(ids).argmax(dim=-1)[0].tolist()
+    end = tokens.index(config.pad_id) if config.pad_id in tokens else len(tokens)
+    return Generation(tokens[:end], asked, regions, more_fired, passes)
+
+
+def percentile_regions(probs: Tensor, percentile: float) -> int:
+    """Smallest region count whose running total of probability reaches `percentile`."""
+    running = probs.cumsum(dim=0)
+    # Rounding can leave the running total a hair under 1.0; never ask for more than exist.
+    return min(len(probs), int((running < percentile).sum()) + 1)
+
+
+class _Runner:
+    """Runs one generator pass, reusing the question's cached keys/values when asked to."""
+
+    def __init__(self, model, prompt: Tensor, prompt_len: Tensor, use_cache: bool) -> None:
+        self.model, self.prompt, self.prompt_len = model, prompt, prompt_len
+        self.cache = model.encode_prompt(prompt, prompt_len) if use_cache else None
+
+    def __call__(self, blocks, with_level0: bool):
+        if self.cache is not None:
+            return self.model(None, None, blocks, with_level0, cache=self.cache)
+        return self.model(self.prompt, self.prompt_len, blocks, with_level0)
+
+    def level(self, level: int, canvas: Tensor) -> Tensor:
+        valid = torch.ones(canvas.shape[:2], dtype=torch.bool, device=canvas.device)
+        return self([LevelBlock(level, canvas, valid)], with_level0=False).level_logits[0][0]
+
+
+def _sketch(run: _Runner, config, regions, allow_more, settings, rng) -> Tensor:
+    canvas = torch.zeros(1, regions * config.schedule[0], config.canvas_dim, device=run.prompt.device)
+    logits = run.level(0, canvas).clone()
+    # MORE only ever belongs in the last position; BLANK in the first would leave no answer.
+    logits[:-1, config.more_id] = float("-inf")
+    if not allow_more:
+        logits[-1, config.more_id] = float("-inf")
+    logits[: config.schedule[0], config.blank_id] = float("-inf")
+    return _pick(logits, settings.temperatures[0], rng)
+
+
+def _pick(logits: Tensor, temperature: float, rng: torch.Generator | None) -> Tensor:
+    """(n, options) -> (n,) IDs: most likely at temperature 0, otherwise sampled."""
+    if temperature <= 0:
+        return logits.argmax(dim=-1)
+    probs = (logits.float() / temperature).softmax(dim=-1)
+    return torch.multinomial(probs, 1, generator=rng)[:, 0]

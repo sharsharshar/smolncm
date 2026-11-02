@@ -1,0 +1,61 @@
+"""Generator evaluations (DESIGN.md, "how we'll know it works"), teacher-forced on held-out data."""
+
+from collections.abc import Sequence
+from dataclasses import replace
+
+import torch
+
+from ncm_llm.generator.loss import generator_loss
+from ncm_llm.generator.model import NCMGenerator
+from ncm_llm.generator.teacher import IGNORE, GeneratorBatch, teacher_forward
+from ncm_llm.tokenizer import NCMTokenizer
+
+
+@torch.no_grad()
+def evaluate_generator(model: NCMGenerator, tokenizer: NCMTokenizer, batches: Sequence[GeneratorBatch]) -> dict:
+    """Per-level loss and accuracy, level 0, BLANK / MORE, and the blank-the-prompt test."""
+    config = model.config
+    was_training = model.training
+    model.eval()
+    levels = config.num_levels
+    correct, graded, loss_sum = [0] * levels, [0] * levels, [0.0] * levels
+    counts = {"level0": 0, "level0_exact": 0, "level0_within_1": 0, "blank": 0, "blank_right": 0, "more": 0, "more_right": 0}
+    real_loss = empty_loss = 0.0
+    for batch in batches:
+        output, inputs = teacher_forward(model, tokenizer, batch, corrupt=False)
+        loss = generator_loss(output, inputs, weighting=config.loss_weighting)
+        for level, (logits, labels) in enumerate(zip(output.level_logits, inputs.labels)):
+            mask = labels != IGNORE
+            predicted = logits.argmax(dim=-1)
+            correct[level] += int((predicted[mask] == labels[mask]).sum())
+            graded[level] += int(mask.sum())
+            if loss.levels[level] is not None:
+                loss_sum[level] += float(loss.levels[level]) * int(mask.sum())
+            if level == 0:
+                for name, special in (("blank", config.blank_id), ("more", config.more_id)):
+                    is_special = labels == special
+                    counts[name] += int(is_special.sum())
+                    counts[f"{name}_right"] += int((predicted[is_special] == special).sum())
+        labeled = inputs.level0_labels != IGNORE
+        if output.level0_logits is not None and labeled.any():
+            guess = output.level0_logits.argmax(dim=-1)[labeled]
+            truth = inputs.level0_labels[labeled]
+            counts["level0"] += int(labeled.sum())
+            counts["level0_exact"] += int((guess == truth).sum())
+            counts["level0_within_1"] += int(((guess - truth).abs() <= 1).sum())
+        # Blank-the-prompt test: how much harder is the answer without its question?
+        empty = replace(batch, prompt_len=torch.zeros_like(batch.prompt_len))
+        real_loss += float(loss.total)
+        empty_loss += float(generator_loss(*teacher_forward(model, tokenizer, empty, corrupt=False),
+                                           weighting=config.loss_weighting).total)
+    model.train(was_training)
+    ratio = lambda a, b: a / b if b else None  # noqa: E731
+    return {
+        "level_loss": [ratio(s, n) for s, n in zip(loss_sum, graded)],
+        "level_accuracy": [ratio(c, n) for c, n in zip(correct, graded)],
+        "level0_exact": ratio(counts["level0_exact"], counts["level0"]),
+        "level0_within_1": ratio(counts["level0_within_1"], counts["level0"]),
+        "blank_accuracy": ratio(counts["blank_right"], counts["blank"]),
+        "more_accuracy": ratio(counts["more_right"], counts["more"]),
+        "prompt_dependence": ratio(empty_loss, real_loss) - 1 if real_loss else None,
+    }

@@ -1,0 +1,30 @@
+[project]
+name = "ncm-llm"
+version = "0.1.0"
+description = "Next-Concept Modeling with adaptive answer length, benchmarked against an autoregressive baseline"
+requires-python = ">=3.11"
+dependencies = [
+    "huggingface_hub>=0.30",
+    "numpy>=1.26",
+    "pyarrow>=15",
+    "tokenizers>=0.20",
+    "torch>=2.4",
+    "transformers>=4.46",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+# Local development and tests run on CPU, so pull the CPU wheel instead of the
+# multi-gigabyte CUDA build. Colab and clusters ship their own CUDA torch.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
