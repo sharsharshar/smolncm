@@ -1,4 +1,4 @@
-# ncm-llm design
+# smolncm design
 
 ncm writes text coarse to fine: a tokenizer turns text into a stack of codes (gist first, exact words last), and a generator predicts one level at a time with every position in a level done in parallel, so an answer takes a handful of passes instead of one per token.
 

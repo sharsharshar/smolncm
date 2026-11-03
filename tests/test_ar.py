@@ -6,13 +6,13 @@ import numpy as np
 import pytest
 import torch
 
-from ncm_llm.ar import ar_sft_batch
-from ncm_llm.ar.sft import IGNORE, IM_END_ID, START_ID
-from ncm_llm.ar.train import ARTrainConfig, train_ar
-from ncm_llm.data.pairs import PairBatch, PairWriter
-from ncm_llm.data.prepare_ar import DocumentPlan, TokenWindows, plan_from_pairs, read_documents, save_tokens
-from ncm_llm.data.prepare_generator import fill_pretraining
-from ncm_llm.data.splitting import SplitConfig
+from smolncm.ar import ar_sft_batch
+from smolncm.ar.sft import IGNORE, IM_END_ID, START_ID
+from smolncm.ar.train import ARTrainConfig, train_ar
+from smolncm.data.pairs import PairBatch, PairWriter
+from smolncm.data.prepare_ar import DocumentPlan, TokenWindows, plan_from_pairs, read_documents, save_tokens
+from smolncm.data.prepare_generator import fill_pretraining
+from smolncm.data.splitting import SplitConfig
 
 DOCS = [["alpha beta.", "", "gamma delta!"], ["epsilon.", "zeta eta.", "theta."]]
 

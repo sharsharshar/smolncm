@@ -11,12 +11,12 @@ import numpy as np
 import torch
 
 from conftest import padded_answers
-from ncm_llm.ar.train import ARTrainConfig, train_ar
-from ncm_llm.data.pairs import PairWriter
-from ncm_llm.data.prepare_ar import DocumentPlan, save_tokens
-from ncm_llm.distributed import STOP_FILE
-from ncm_llm.generator.train import GeneratorTrainConfig, train_generator
-from ncm_llm.tokenizer import NCMTokenizer
+from smolncm.ar.train import ARTrainConfig, train_ar
+from smolncm.data.pairs import PairWriter
+from smolncm.data.prepare_ar import DocumentPlan, save_tokens
+from smolncm.distributed import STOP_FILE
+from smolncm.generator.train import GeneratorTrainConfig, train_generator
+from smolncm.tokenizer import NCMTokenizer
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))

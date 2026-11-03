@@ -7,9 +7,9 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
-from ncm_llm.generator.model import LevelBlock, NCMGenerator
-from ncm_llm.tokenizer import NCMTokenizer
-from ncm_llm.tokenizer.multiscale import shrink
+from smolncm.generator.model import LevelBlock, NCMGenerator
+from smolncm.tokenizer import NCMTokenizer
+from smolncm.tokenizer.multiscale import shrink
 
 
 @dataclass(frozen=True)

@@ -2,8 +2,8 @@ import pytest
 import torch
 
 from conftest import padded_answers
-from ncm_llm.tokenizer import MultiscaleQuantizer, NCMTokenizer, TokenizerConfig
-from ncm_llm.tokenizer.kmeans import kmeans
+from smolncm.tokenizer import MultiscaleQuantizer, NCMTokenizer, TokenizerConfig
+from smolncm.tokenizer.kmeans import kmeans
 
 
 def test_regions_are_independent(tiny_config):

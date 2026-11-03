@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, replace
 
-from ncm_llm.tokenizer.config import TokenizerConfig
+from smolncm.tokenizer.config import TokenizerConfig
 
 
 @dataclass(frozen=True)

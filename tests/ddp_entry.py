@@ -12,8 +12,8 @@ import torch  # noqa: E402
 
 torch.set_num_threads(2)
 
-from ncm_llm.ar.train import ARTrainConfig, train_ar  # noqa: E402
-from ncm_llm.generator.train import GeneratorTrainConfig, train_generator  # noqa: E402
+from smolncm.ar.train import ARTrainConfig, train_ar  # noqa: E402
+from smolncm.generator.train import GeneratorTrainConfig, train_generator  # noqa: E402
 
 AR_TINY = dict(vocab_size=32, hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=4,
                num_key_value_heads=2, max_position_embeddings=64)

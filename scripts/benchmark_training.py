@@ -20,10 +20,10 @@ from torch.utils.flop_counter import FlopCounterMode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ncm_llm.ar import ar_config, build_ar  # noqa: E402
-from ncm_llm.generator import GeneratorBatch, GeneratorConfig, NCMGenerator, generator_loss, teacher_forward  # noqa: E402
-from ncm_llm.tokenizer import NCMTokenizer, TokenizerConfig  # noqa: E402
-from ncm_llm.train_utils import adamw_with_decay, autocast_for  # noqa: E402
+from smolncm.ar import ar_config, build_ar  # noqa: E402
+from smolncm.generator import GeneratorBatch, GeneratorConfig, NCMGenerator, generator_loss, teacher_forward  # noqa: E402
+from smolncm.tokenizer import NCMTokenizer, TokenizerConfig  # noqa: E402
+from smolncm.train_utils import adamw_with_decay, autocast_for  # noqa: E402
 
 
 def tokenizer_setup(args):

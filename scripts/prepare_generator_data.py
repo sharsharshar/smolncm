@@ -19,9 +19,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ncm_llm.data.pairs import PairWriter  # noqa: E402
-from ncm_llm.data.prepare_generator import fill_pretraining, fill_sft, question_lengths  # noqa: E402
-from ncm_llm.data.sources import (  # noqa: E402
+from smolncm.data.pairs import PairWriter  # noqa: E402
+from smolncm.data.prepare_generator import fill_pretraining, fill_sft, question_lengths  # noqa: E402
+from smolncm.data.sources import (  # noqa: E402
     COSMOPEDIA_SHARDS,
     FINEWEB_SHARDS,
     cosmopedia_file,
@@ -29,7 +29,7 @@ from ncm_llm.data.sources import (  # noqa: E402
     load_text_tokenizer,
     smoltalk_files,
 )
-from ncm_llm.data.splitting import SplitConfig  # noqa: E402
+from smolncm.data.splitting import SplitConfig  # noqa: E402
 
 # Rough canvas positions one shard yields, only used to decide how many shards to open.
 FINEWEB_PER_SHARD = 700_000_000

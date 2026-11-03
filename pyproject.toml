@@ -1,5 +1,5 @@
 [project]
-name = "ncm-llm"
+name = "smolncm"
 version = "0.1.0"
 description = "Next-Concept Modeling with adaptive answer length, benchmarked against an autoregressive baseline"
 requires-python = ">=3.11"

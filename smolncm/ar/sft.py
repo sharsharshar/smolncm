@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import torch
 
-from ncm_llm.data.pairs import PairBatch
+from smolncm.data.pairs import PairBatch
 
 START_ID = 0  # same start token NCM puts in front of every question
 IM_END_ID = 2  # SmolLM2's end-of-turn token: how an AR answer says it's finished

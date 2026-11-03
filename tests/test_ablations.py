@@ -3,8 +3,8 @@ import json
 import numpy as np
 
 from conftest import padded_answers
-from ncm_llm.ablations import ABLATIONS, SCALES, Inputs, run_ablation
-from ncm_llm.data.buckets import BucketWriter
+from smolncm.ablations import ABLATIONS, SCALES, Inputs, run_ablation
+from smolncm.data.buckets import BucketWriter
 from test_resume_and_ddp import make_data
 
 

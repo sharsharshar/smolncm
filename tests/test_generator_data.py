@@ -2,9 +2,9 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from ncm_llm.data.pairs import PairDataset, PairWriter
-from ncm_llm.data.prepare_generator import chat_prompt, fill_sft
-from ncm_llm.data.splitting import SplitConfig, sentence_starts, split_document
+from smolncm.data.pairs import PairDataset, PairWriter
+from smolncm.data.prepare_generator import chat_prompt, fill_sft
+from smolncm.data.splitting import SplitConfig, sentence_starts, split_document
 
 CONFIG = SplitConfig(region_size=8, max_regions=4, pad_id=0, max_prompt=64, empty_prompt_share=0.0)
 

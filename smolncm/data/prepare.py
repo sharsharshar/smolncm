@@ -6,9 +6,9 @@ from dataclasses import dataclass
 import numpy as np
 from tokenizers import Tokenizer
 
-from ncm_llm.data.buckets import BucketWriter
-from ncm_llm.data.chunking import chunk_document, pad_to_regions
-from ncm_llm.data.sources import (
+from smolncm.data.buckets import BucketWriter
+from smolncm.data.chunking import chunk_document, pad_to_regions
+from smolncm.data.sources import (
     COSMOPEDIA_SHARDS,
     FINEWEB_SHARDS,
     cosmopedia_file,

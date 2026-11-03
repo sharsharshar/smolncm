@@ -6,12 +6,12 @@ from pathlib import Path
 
 import torch
 
-from ncm_llm.data.buckets import BucketDataset
-from ncm_llm.tokenizer.config import TokenizerConfig
-from ncm_llm.tokenizer.evaluate import evaluate
-from ncm_llm.tokenizer.model import NCMTokenizer
-from ncm_llm.distributed import Run, seed_step, should_stop
-from ncm_llm.train_utils import autocast_for, load_resume, log_jsonl, lr_at, save_atomic
+from smolncm.data.buckets import BucketDataset
+from smolncm.tokenizer.config import TokenizerConfig
+from smolncm.tokenizer.evaluate import evaluate
+from smolncm.tokenizer.model import NCMTokenizer
+from smolncm.distributed import Run, seed_step, should_stop
+from smolncm.train_utils import autocast_for, load_resume, log_jsonl, lr_at, save_atomic
 
 RUN = Run()  # the tokenizer trains on one GPU: its codebook updates would need extra syncing across GPUs
 

@@ -5,10 +5,10 @@ from dataclasses import replace
 
 import torch
 
-from ncm_llm.generator.loss import generator_loss
-from ncm_llm.generator.model import NCMGenerator
-from ncm_llm.generator.teacher import IGNORE, GeneratorBatch, teacher_forward
-from ncm_llm.tokenizer import NCMTokenizer
+from smolncm.generator.loss import generator_loss
+from smolncm.generator.model import NCMGenerator
+from smolncm.generator.teacher import IGNORE, GeneratorBatch, teacher_forward
+from smolncm.tokenizer import NCMTokenizer
 
 
 @torch.no_grad()

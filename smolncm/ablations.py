@@ -9,10 +9,10 @@ import json
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from ncm_llm.generator.batching import CanvasMix
-from ncm_llm.generator.train import GeneratorTrainConfig, train_generator
-from ncm_llm.tokenizer import TokenizerConfig
-from ncm_llm.tokenizer.train import TrainConfig, train
+from smolncm.generator.batching import CanvasMix
+from smolncm.generator.train import GeneratorTrainConfig, train_generator
+from smolncm.tokenizer import TokenizerConfig
+from smolncm.tokenizer.train import TrainConfig, train
 
 
 @dataclass(frozen=True)

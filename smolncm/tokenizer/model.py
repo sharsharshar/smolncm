@@ -7,9 +7,9 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
-from ncm_llm.tokenizer.config import TokenizerConfig
-from ncm_llm.tokenizer.decoder import CanvasDecoder
-from ncm_llm.tokenizer.quantizer import MultiscaleQuantizer
+from smolncm.tokenizer.config import TokenizerConfig
+from smolncm.tokenizer.decoder import CanvasDecoder
+from smolncm.tokenizer.quantizer import MultiscaleQuantizer
 
 
 @dataclass(frozen=True)

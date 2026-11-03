@@ -3,7 +3,7 @@
 import torch
 from torch import Tensor, nn
 
-from ncm_llm.tokenizer.config import TokenizerConfig
+from smolncm.tokenizer.config import TokenizerConfig
 
 
 class CanvasDecoder(nn.Module):

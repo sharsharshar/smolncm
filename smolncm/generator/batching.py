@@ -5,8 +5,8 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 
-from ncm_llm.data.pairs import PairBatch
-from ncm_llm.generator.teacher import GeneratorBatch
+from smolncm.data.pairs import PairBatch
+from smolncm.generator.teacher import GeneratorBatch
 
 
 @dataclass(frozen=True)

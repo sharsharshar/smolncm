@@ -10,12 +10,12 @@ import torch
 from torch.nn.parallel import DistributedDataParallel
 from transformers import LlamaForCausalLM
 
-from ncm_llm.ar.model import ar_config, build_ar
-from ncm_llm.ar.sft import ARBatch, ar_sft_batch
-from ncm_llm.data.pairs import PairDataset
-from ncm_llm.data.prepare_ar import TokenWindows
-from ncm_llm.distributed import barrier, init_distributed, seed_step, should_stop, shutdown
-from ncm_llm.train_utils import adamw_with_decay, autocast_for, load_resume, log_jsonl, lr_at, save_atomic
+from smolncm.ar.model import ar_config, build_ar
+from smolncm.ar.sft import ARBatch, ar_sft_batch
+from smolncm.data.pairs import PairDataset
+from smolncm.data.prepare_ar import TokenWindows
+from smolncm.distributed import barrier, init_distributed, seed_step, should_stop, shutdown
+from smolncm.train_utils import adamw_with_decay, autocast_for, load_resume, log_jsonl, lr_at, save_atomic
 
 PAD_ID = 0
 STOP_CHECK_EVERY = 10

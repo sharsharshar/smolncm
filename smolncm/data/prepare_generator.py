@@ -5,10 +5,10 @@ from collections.abc import Callable, Iterator, Sequence
 import numpy as np
 from tokenizers import Tokenizer
 
-from ncm_llm.data.chunking import pad_to_regions
-from ncm_llm.data.pairs import PairWriter
-from ncm_llm.data.sources import iter_column
-from ncm_llm.data.splitting import SplitConfig, sentence_starts, split_document
+from smolncm.data.chunking import pad_to_regions
+from smolncm.data.pairs import PairWriter
+from smolncm.data.sources import iter_column
+from smolncm.data.splitting import SplitConfig, sentence_starts, split_document
 
 Reader = Callable[[str, str], Iterator[list]]
 

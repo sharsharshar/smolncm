@@ -6,9 +6,9 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor, nn
 
-from ncm_llm.generator.config import GeneratorConfig
-from ncm_llm.generator.layout import Layout, build_layout, to_block_mask
-from ncm_llm.generator.transformer import RMSNorm, TransformerLayer, rotary
+from smolncm.generator.config import GeneratorConfig
+from smolncm.generator.layout import Layout, build_layout, to_block_mask
+from smolncm.generator.transformer import RMSNorm, TransformerLayer, rotary
 
 QUESTION_STICKER, LEVEL0_STICKER = 0, 1
 ATTENTION_BACKENDS = ("sdpa", "flex")

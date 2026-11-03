@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ncm_llm.data.chunking import pad_to_regions
+from smolncm.data.chunking import pad_to_regions
 
 _SENTENCE_END = frozenset(".!?\n")
 

@@ -13,8 +13,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ncm_llm.data.prepare_ar import DocumentPlan, plan_from_pairs, read_documents, save_tokens  # noqa: E402
-from ncm_llm.data.sources import load_text_tokenizer  # noqa: E402
+from smolncm.data.prepare_ar import DocumentPlan, plan_from_pairs, read_documents, save_tokens  # noqa: E402
+from smolncm.data.sources import load_text_tokenizer  # noqa: E402
 
 EOS_ID = 0  # cosmo2's end-of-text, SmolLM2's document separator
 

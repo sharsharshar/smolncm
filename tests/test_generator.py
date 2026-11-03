@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from conftest import padded_answers
-from ncm_llm.generator import (
+from smolncm.generator import (
     GenerationSettings,
     GeneratorBatch,
     GeneratorOutput,
@@ -15,10 +15,10 @@ from ncm_llm.generator import (
     generator_loss,
     teacher_forward,
 )
-from ncm_llm.generator.generate import percentile_regions
-from ncm_llm.generator.layout import build_layout
-from ncm_llm.generator.teacher import IGNORE
-from ncm_llm.tokenizer import NCMTokenizer
+from smolncm.generator.generate import percentile_regions
+from smolncm.generator.layout import build_layout
+from smolncm.generator.teacher import IGNORE
+from smolncm.tokenizer import NCMTokenizer
 
 
 def make_batch(config, true_regions, canvas_regions, prompt_lens, labeled=True, seed=0) -> GeneratorBatch:

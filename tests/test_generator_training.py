@@ -5,10 +5,10 @@ import numpy as np
 import torch
 
 from conftest import padded_answers
-from ncm_llm.data.pairs import PairBatch, PairWriter
-from ncm_llm.generator.batching import CanvasMix, sample_canvas_regions, to_generator_batch
-from ncm_llm.generator.train import GeneratorTrainConfig, load_generator, train_generator
-from ncm_llm.tokenizer import NCMTokenizer
+from smolncm.data.pairs import PairBatch, PairWriter
+from smolncm.generator.batching import CanvasMix, sample_canvas_regions, to_generator_batch
+from smolncm.generator.train import GeneratorTrainConfig, load_generator, train_generator
+from smolncm.tokenizer import NCMTokenizer
 
 TINY = dict(dim=32, layers=2, heads=4, kv_heads=2, ffn_dim=64, corruption=(0.5, 0.4, 0.3))
 

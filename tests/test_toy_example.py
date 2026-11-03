@@ -7,7 +7,7 @@ chased=9), one 4-token region, levels with 1, 2 and 4 positions.
 import pytest
 import torch
 
-from ncm_llm.tokenizer import MultiscaleQuantizer
+from smolncm.tokenizer import MultiscaleQuantizer
 
 MENUS = ([0.0, 3.0, 6.0, 9.0], [-2.0, 0.0, 2.0], [-1.0, 0.0, 1.0])
 

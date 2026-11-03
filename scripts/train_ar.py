@@ -15,7 +15,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ncm_llm.ar.train import ARTrainConfig, train_ar  # noqa: E402
+from smolncm.ar.train import ARTrainConfig, train_ar  # noqa: E402
 
 
 def main() -> None:

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import torch
 
-from ncm_llm.tokenizer.config import TokenizerConfig
-from ncm_llm.tokenizer.model import NCMTokenizer
+from smolncm.tokenizer.config import TokenizerConfig
+from smolncm.tokenizer.model import NCMTokenizer
 
 
 def load_tokenizer(path: Path, device: str) -> NCMTokenizer:

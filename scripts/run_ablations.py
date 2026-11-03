@@ -1,4 +1,4 @@
-"""Run small-scale ablations (ncm_llm/ablations.py) and print a summary table.
+"""Run small-scale ablations (smolncm/ablations.py) and print a summary table.
 
     python scripts/run_ablations.py --names schedule,corruption --device cuda
     python scripts/run_ablations.py --list
@@ -13,7 +13,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ncm_llm.ablations import ABLATIONS, NOT_YET, SCALES, Inputs, run_ablation  # noqa: E402
+from smolncm.ablations import ABLATIONS, NOT_YET, SCALES, Inputs, run_ablation  # noqa: E402
 
 KEY_METRICS = ("accuracy_by_levels", "end_accuracy", "coverage", "level_loss", "level_accuracy",
                "prompt_dependence", "level0_within_1", "blank_accuracy", "more_accuracy")

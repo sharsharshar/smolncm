@@ -14,7 +14,7 @@ import numpy as np
 import torch
 from tokenizers import Tokenizer
 
-from ncm_llm.data.sources import iter_column
+from smolncm.data.sources import iter_column
 
 Reader = Callable[[str, str], Iterator[list]]
 _META = "meta.json"

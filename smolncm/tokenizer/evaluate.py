@@ -5,7 +5,7 @@ from collections.abc import Sequence
 import torch
 from torch import Tensor
 
-from ncm_llm.tokenizer.model import NCMTokenizer
+from smolncm.tokenizer.model import NCMTokenizer
 
 
 def end_positions(tokens: Tensor, pad_id: int) -> Tensor:

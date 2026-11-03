@@ -7,8 +7,8 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
-from ncm_llm.tokenizer.kmeans import kmeans
-from ncm_llm.tokenizer.multiscale import expand, nearest, sample_weighted, shrink
+from smolncm.tokenizer.kmeans import kmeans
+from smolncm.tokenizer.multiscale import expand, nearest, sample_weighted, shrink
 
 _SMOOTHING = 1e-5
 

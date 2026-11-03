@@ -4,7 +4,7 @@
 #   On the node:  GITHUB_TOKEN=<read-only token> BUDGET_MINUTES=165 sh start.sh
 #   (fetch this script first with the same token:
 #    curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-#      https://raw.githubusercontent.com/sharsharshar/ncm-llm/main/scripts/node/start.sh -o start.sh)
+#      https://raw.githubusercontent.com/sharsharshar/smolncm/main/scripts/node/start.sh -o start.sh)
 #
 #   Watch:  tail -F ~/ncm/runs/runbook/runbook.log     status: cat ~/ncm/runs/runbook/status.json
 #   Stop:   docker rm -f ncm
@@ -13,7 +13,7 @@
 # and leave ~10 minutes of credits for copying results off and releasing.
 # The token is only used for this download; it is never written to disk.
 set -eu
-: "${GITHUB_TOKEN:?set GITHUB_TOKEN to a read-only token for sharsharshar/ncm-llm}"
+: "${GITHUB_TOKEN:?set GITHUB_TOKEN to a read-only token for sharsharshar/smolncm}"
 BUDGET_MINUTES=${BUDGET_MINUTES:-165}
 IMAGE=${IMAGE:-nvcr.io/nvidia/pytorch:26.06-py3}  # the platform's own stock PyTorch image for B300s
 START=$(date +%s)
@@ -22,7 +22,7 @@ mkdir -p "$HOME/ncm"
 cd "$HOME/ncm"
 echo "==> fetching the code"
 curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-  https://api.github.com/repos/sharsharshar/ncm-llm/tarball/main | tar xz --strip-components=1
+  https://api.github.com/repos/sharsharshar/smolncm/tarball/main | tar xz --strip-components=1
 unset GITHUB_TOKEN
 
 DOCKER=docker

@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from ncm_llm.tokenizer import TokenizerConfig
+from smolncm.tokenizer import TokenizerConfig
 
 # Tiny test tensors run ~100x slower with torch's default one-thread-per-core here
 # (1,138 ms vs 8.7 ms per training step on this 16-thread WSL machine): the threads
@@ -28,7 +28,7 @@ def tiny_config() -> TokenizerConfig:
 
 @pytest.fixture
 def tiny_generator_config(tiny_config: TokenizerConfig):
-    from ncm_llm.generator import GeneratorConfig
+    from smolncm.generator import GeneratorConfig
 
     return GeneratorConfig.for_tokenizer(
         tiny_config, dim=32, layers=2, heads=4, kv_heads=2, ffn_dim=64, corruption=(0.5, 0.4, 0.3)

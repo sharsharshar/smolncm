@@ -4,10 +4,10 @@ import numpy as np
 import torch
 
 from conftest import padded_answers
-from ncm_llm.data.buckets import BucketWriter
-from ncm_llm.tokenizer import NCMTokenizer
-from ncm_llm.tokenizer.evaluate import end_positions, evaluate
-from ncm_llm.tokenizer.train import TrainConfig, lr_at, train
+from smolncm.data.buckets import BucketWriter
+from smolncm.tokenizer import NCMTokenizer
+from smolncm.tokenizer.evaluate import end_positions, evaluate
+from smolncm.tokenizer.train import TrainConfig, lr_at, train
 
 
 def test_end_position_is_first_pad_or_length():

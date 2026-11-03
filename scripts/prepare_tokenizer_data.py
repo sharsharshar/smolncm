@@ -13,10 +13,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ncm_llm.data.buckets import BucketWriter  # noqa: E402
-from ncm_llm.data.prepare import fill_from_source, plan_split  # noqa: E402
-from ncm_llm.data.sources import load_text_tokenizer  # noqa: E402
-from ncm_llm.tokenizer import TokenizerConfig  # noqa: E402
+from smolncm.data.buckets import BucketWriter  # noqa: E402
+from smolncm.data.prepare import fill_from_source, plan_split  # noqa: E402
+from smolncm.data.sources import load_text_tokenizer  # noqa: E402
+from smolncm.tokenizer import TokenizerConfig  # noqa: E402
 
 
 def main() -> None:

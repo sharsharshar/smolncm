@@ -13,16 +13,16 @@ import numpy as np
 import torch
 from torch.nn.parallel import DistributedDataParallel
 
-from ncm_llm.data.pairs import PairDataset
-from ncm_llm.distributed import barrier, init_distributed, seed_step, should_stop, shutdown
-from ncm_llm.generator.batching import CanvasMix, to_device, to_generator_batch
-from ncm_llm.generator.config import GeneratorConfig
-from ncm_llm.generator.evaluate import evaluate_generator
-from ncm_llm.generator.loss import generator_loss
-from ncm_llm.generator.model import NCMGenerator
-from ncm_llm.generator.teacher import teacher_forward
-from ncm_llm.tokenizer.checkpoint import load_tokenizer
-from ncm_llm.train_utils import adamw_with_decay, autocast_for, load_resume, log_jsonl, lr_at, save_atomic
+from smolncm.data.pairs import PairDataset
+from smolncm.distributed import barrier, init_distributed, seed_step, should_stop, shutdown
+from smolncm.generator.batching import CanvasMix, to_device, to_generator_batch
+from smolncm.generator.config import GeneratorConfig
+from smolncm.generator.evaluate import evaluate_generator
+from smolncm.generator.loss import generator_loss
+from smolncm.generator.model import NCMGenerator
+from smolncm.generator.teacher import teacher_forward
+from smolncm.tokenizer.checkpoint import load_tokenizer
+from smolncm.train_utils import adamw_with_decay, autocast_for, load_resume, log_jsonl, lr_at, save_atomic
 
 STOP_CHECK_EVERY = 10  # steps between deadline checks (each check syncs the ranks)
 

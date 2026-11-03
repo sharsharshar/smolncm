@@ -6,8 +6,8 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from ncm_llm.generator.model import GeneratorOutput
-from ncm_llm.generator.teacher import IGNORE, TeacherInputs
+from smolncm.generator.model import GeneratorOutput
+from smolncm.generator.teacher import IGNORE, TeacherInputs
 
 
 @dataclass(frozen=True)

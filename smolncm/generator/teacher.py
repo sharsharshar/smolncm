@@ -7,10 +7,10 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
-from ncm_llm.generator.config import GeneratorConfig
-from ncm_llm.generator.model import GeneratorOutput, LevelBlock, NCMGenerator
-from ncm_llm.tokenizer import NCMTokenizer
-from ncm_llm.tokenizer.multiscale import expand, shrink
+from smolncm.generator.config import GeneratorConfig
+from smolncm.generator.model import GeneratorOutput, LevelBlock, NCMGenerator
+from smolncm.tokenizer import NCMTokenizer
+from smolncm.tokenizer.multiscale import expand, shrink
 
 IGNORE = -100
 

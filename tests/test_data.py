@@ -3,10 +3,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from ncm_llm.data.buckets import BucketDataset, BucketWriter
-from ncm_llm.data.chunking import chunk_document, pad_to_regions
-from ncm_llm.data.prepare import SourcePlan, fill_from_source, plan_split
-from ncm_llm.data.sources import first_answer
+from smolncm.data.buckets import BucketDataset, BucketWriter
+from smolncm.data.chunking import chunk_document, pad_to_regions
+from smolncm.data.prepare import SourcePlan, fill_from_source, plan_split
+from smolncm.data.sources import first_answer
 
 REGION, MAX_REGIONS, PAD = 8, 4, 0
 

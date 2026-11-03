@@ -5,7 +5,7 @@ import math
 import torch
 from torch import Tensor
 
-from ncm_llm.tokenizer.multiscale import nearest, sample_weighted
+from smolncm.tokenizer.multiscale import nearest, sample_weighted
 
 POINTS_PER_CENTER = 16
 

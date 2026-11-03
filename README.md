@@ -1,4 +1,4 @@
-# ncm-llm
+# smolncm
 
 A small question-answering model built on Next-Concept Modeling, with answer length
 that adapts to the question. See `DESIGN.md` for the idea and the decisions so far.
@@ -22,7 +22,7 @@ measured speed, every job has a hard deadline, and every run checkpoints and res
    ```bash
    export GITHUB_TOKEN=<token>
    curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-     https://raw.githubusercontent.com/sharsharshar/ncm-llm/main/scripts/node/start.sh -o start.sh
+     https://raw.githubusercontent.com/sharsharshar/smolncm/main/scripts/node/start.sh -o start.sh
    BUDGET_MINUTES=165 sh start.sh
    ```
    `BUDGET_MINUTES` counts from now. At $32/hour, 165 minutes is about $88; keep ~10 minutes
@@ -44,7 +44,7 @@ PyTorch is already installed on Colab and most GPU images, so only the light
 dependencies are needed:
 
 ```bash
-git clone <this repo> ncm-llm && cd ncm-llm
+git clone <this repo> smolncm && cd smolncm
 pip install huggingface_hub numpy pyarrow tokenizers
 
 # Stream ~300M positions from smollm-corpus and smol-smoltalk into data/tokenizer (~600 MB)

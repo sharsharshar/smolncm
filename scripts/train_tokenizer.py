@@ -13,8 +13,8 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ncm_llm.tokenizer import TokenizerConfig  # noqa: E402
-from ncm_llm.tokenizer.train import TrainConfig, train  # noqa: E402
+from smolncm.tokenizer import TokenizerConfig  # noqa: E402
+from smolncm.tokenizer.train import TrainConfig, train  # noqa: E402
 
 
 def main() -> None:
