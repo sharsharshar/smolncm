@@ -42,7 +42,7 @@ $DOCKER run -d --name ncm --gpus all --ipc=host --ulimit memlock=-1 --ulimit sta
     set -e
     pip install -q huggingface_hub pyarrow tokenizers transformers
     python -m pytest -q -p no:cacheprovider -x tests/test_generator.py 2>&1 | tail -3
-    python scripts/runbook.py --budget-minutes $LEFT --gpus 8 --device cuda || echo "runbook exited with an error"
+    python scripts/runbook.py --budget-minutes $LEFT --gpus 8 --device cuda || echo 'runbook exited with an error'
     # Keep the container up after the runbook: its exit would kill every job started
     # with docker exec (the first node run lost NCM pretraining this way).
     sleep infinity
