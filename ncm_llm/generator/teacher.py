@@ -81,8 +81,9 @@ def teacher_forward(
     generator: torch.Generator | None = None,
     attention: str = "sdpa",
 ) -> tuple[GeneratorOutput, TeacherInputs]:
-    """All levels in one pass, plus level 0."""
-    inputs = build_teacher_inputs(batch, tokenizer, model.config, corrupt, generator)
+    """All levels in one pass, plus level 0. `model` may be wrapped for multi-GPU training."""
+    config = getattr(model, "module", model).config
+    inputs = build_teacher_inputs(batch, tokenizer, config, corrupt, generator)
     blocks = [LevelBlock(level, c, v) for level, (c, v) in enumerate(zip(inputs.canvases, inputs.valid))]
     return model(batch.prompt, batch.prompt_len, blocks, with_level0=True, attention=attention), inputs
 

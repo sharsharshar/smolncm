@@ -7,6 +7,8 @@ K = codebook entries, N = number of points.
 import torch
 from torch import Tensor
 
+NEAREST_CHUNK = 32_768  # points per distance table in nearest()
+
 
 def shrink(x: Tensor, group: int) -> Tensor:
     """Average each run of `group` consecutive positions: (B, L, d) -> (B, L // group, d).
@@ -30,8 +32,17 @@ def nearest(x: Tensor, codebook: Tensor) -> tuple[Tensor, Tensor]:
     Returns the chosen entry IDs (...) and the squared distance to that entry (...).
     """
     flat = x.reshape(-1, x.shape[-1])
-    squared = flat.pow(2).sum(dim=1, keepdim=True) - 2 * flat @ codebook.T + codebook.pow(2).sum(dim=1)
-    sq_dist, ids = squared.min(dim=1)
+    entry_norms = codebook.pow(2).sum(dim=1)
+    ids, sq_dist = [], []
+    # In chunks: a full (points x entries) table for half a million points against 4,096
+    # entries would be 8 GB on its own.
+    for start in range(0, flat.shape[0], NEAREST_CHUNK):
+        part = flat[start : start + NEAREST_CHUNK]
+        squared = part.pow(2).sum(dim=1, keepdim=True) - 2 * part @ codebook.T + entry_norms
+        part_dist, part_ids = squared.min(dim=1)
+        ids.append(part_ids)
+        sq_dist.append(part_dist)
+    ids, sq_dist = torch.cat(ids), torch.cat(sq_dist)
     # The expanded form can dip slightly below zero from rounding; distances cannot.
     return ids.reshape(x.shape[:-1]), sq_dist.clamp_min(0).reshape(x.shape[:-1])
 

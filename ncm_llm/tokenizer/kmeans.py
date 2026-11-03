@@ -7,6 +7,8 @@ from torch import Tensor
 
 from ncm_llm.tokenizer.multiscale import nearest, sample_weighted
 
+POINTS_PER_CENTER = 16
+
 
 def kmeans(points: Tensor, k: int, iters: int = 10, generator: torch.Generator | None = None) -> Tensor:
     """Cluster points (N, d) into k centers (k, d).
@@ -16,6 +18,11 @@ def kmeans(points: Tensor, k: int, iters: int = 10, generator: torch.Generator |
     """
     if points.shape[0] < k:
         raise ValueError(f"need at least k={k} points to initialize a codebook, got {points.shape[0]}")
+    if points.shape[0] > POINTS_PER_CENTER * k:
+        # 16 points per center is plenty to place them; clustering all of a large sample
+        # only costs time and memory.
+        pick = torch.randperm(points.shape[0], generator=generator, device=points.device)[: POINTS_PER_CENTER * k]
+        points = points[pick]
     centers = _seed(points, k, generator)
     for _ in range(iters):
         ids, _ = nearest(points, centers)

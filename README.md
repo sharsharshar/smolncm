@@ -10,6 +10,34 @@ uv sync
 uv run pytest
 ```
 
+## Running the whole session on a National Compute node
+
+`scripts/runbook.py` runs everything on one 8-GPU node: data prep, a short autotune, the
+tokenizer, NCM and AR pretraining (4 GPUs each), both SFTs, and small ablations on any GPU
+that would otherwise idle. It works to a clock: pretraining step counts come from the
+measured speed, every job has a hard deadline, and every run checkpoints and resumes.
+
+1. Make a fine-grained GitHub token with read-only access to this repo, expiring in a few days.
+2. Request the node from Marshall and, as soon as it's yours, on the node:
+   ```bash
+   export GITHUB_TOKEN=<token>
+   curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+     https://raw.githubusercontent.com/sharsharshar/ncm-llm/main/scripts/node/start.sh -o start.sh
+   BUDGET_MINUTES=165 sh start.sh
+   ```
+   `BUDGET_MINUTES` counts from now. At $32/hour, 165 minutes is about $88; keep ~10 minutes
+   of credits back for copying and release (the node is taken back the moment credits hit $0).
+3. In your workspace, start copying results off as they appear:
+   `sh pull_results.sh <ssh_user>@<node_ip>` (from `scripts/node/`).
+4. Watch: `tail -F ~/ncm/runs/runbook/runbook.log` or `cat ~/ncm/runs/runbook/status.json`.
+5. When the log says `runbook done`, check the last copy finished, then **release the node**.
+   It keeps billing until you do.
+
+To stop early, touch `~/ncm/runs/<run>/STOP` (that run checkpoints, evaluates and exits) or
+`docker rm -f ncm` (everything stops at once; runs resume from their last checkpoint).
+Rehearse locally first, on CPU:
+`uv run python scripts/runbook.py --profile rehearsal --device cpu --gpus 4 --budget-minutes 30`.
+
 ## Train the tokenizer on a GPU (Colab, H100)
 
 PyTorch is already installed on Colab and most GPU images, so only the light

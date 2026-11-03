@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Protocol
@@ -41,6 +42,19 @@ def adamw_with_decay(model: torch.nn.Module, lr: float, weight_decay: float, dev
         {"params": [p for p in params if p.dim() < 2], "weight_decay": 0.0},
     ]
     return torch.optim.AdamW(groups, lr=lr, betas=(0.9, 0.95), fused=device.startswith("cuda"))
+
+
+def save_atomic(payload: dict, path: Path) -> None:
+    """torch.save through a temporary file, so a crash or preemption mid-write never leaves
+    a half-written checkpoint where the last good one was."""
+    tmp = path.with_name(path.name + ".tmp")
+    torch.save(payload, tmp)
+    os.replace(tmp, path)
+
+
+def load_resume(path: Path, device: str) -> dict | None:
+    """The resume checkpoint at `path` if there is one."""
+    return torch.load(path, map_location=device, weights_only=False) if path.exists() else None
 
 
 def log_jsonl(path: Path, record: dict) -> None:

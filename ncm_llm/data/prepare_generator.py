@@ -75,8 +75,9 @@ def fill_sft(
     writer: PairWriter,
     config: SplitConfig,
     read: Reader = iter_column,
+    limit: int | None = None,
 ) -> tuple[int, int]:
-    """Add every usable first exchange. Answers longer than the canvas maximum and questions
+    """Add every usable first exchange (or the first `limit`, for rehearsals). Answers longer than the canvas maximum and questions
     longer than max_prompt are skipped, not cut: a cut answer would teach level 0 that a
     full canvas means "ends mid-sentence". Returns (kept, skipped)."""
     kept = skipped = 0
@@ -93,4 +94,6 @@ def fill_sft(
                 canvas = pad_to_regions(answer.ids, config.region_size, config.max_regions, config.pad_id)
                 writer.add(np.asarray(question.ids, dtype=np.uint16), canvas)
                 kept += 1
+                if limit is not None and kept >= limit:
+                    return kept, skipped
     return kept, skipped

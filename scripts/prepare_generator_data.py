@@ -87,7 +87,8 @@ def prepare_sft(args: argparse.Namespace) -> None:
     config = SplitConfig()
     for split, files in (("val", smoltalk_files("test")), ("train", smoltalk_files("train"))):
         writer = PairWriter(config.region_size, config.max_regions)
-        kept, skipped = fill_sft(files, tokenizer, writer, config)
+        limit = args.sft_limit if split == "train" else (args.sft_limit and max(50, args.sft_limit // 10))
+        kept, skipped = fill_sft(files, tokenizer, writer, config, limit=limit)
         writer.save(args.out / split)
         print(f"sft {split:5s}: kept {kept:,} pairs, skipped {skipped:,} (answer > 512 or question > 1024 tokens)")
 
@@ -101,6 +102,7 @@ def main() -> None:
     parser.add_argument("--cosmopedia-share", type=float, default=0.2)
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--sft-limit", type=int, default=None, help="stop after this many SFT pairs (rehearsals)")
     args = parser.parse_args()
     args.out = args.out or Path("data/generator") / args.stage
     (prepare_pretraining if args.stage == "pretrain" else prepare_sft)(args)
