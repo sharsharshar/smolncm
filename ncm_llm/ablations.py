@@ -110,14 +110,14 @@ class Inputs:
 
 
 def run_ablation(ablation: Ablation, scale: Scale, inputs: Inputs, out: Path, device: str,
-                 deadline: float | None = None) -> dict:
+                 deadline: float | None = None, seed: int = 0) -> dict:
     """Run every variant not finished yet; returns {variant: metrics} and writes summary.json."""
     root = out / ablation.name
     results = {}
     for variant in ablation.variants:
         done = root / _slug(variant.name) / "metrics.json"
         if not done.exists():
-            metrics = _run_variant(ablation, variant, scale, inputs, root, device, deadline)
+            metrics = _run_variant(ablation, variant, scale, inputs, root, device, deadline, seed)
             if metrics.get("_stopped_early"):
                 break  # out of time: leave it to resume later
             done.write_text(json.dumps(metrics, indent=2))
@@ -126,19 +126,19 @@ def run_ablation(ablation: Ablation, scale: Scale, inputs: Inputs, out: Path, de
     return results
 
 
-def _run_variant(ablation, variant, scale, inputs, root, device, deadline) -> dict:
+def _run_variant(ablation, variant, scale, inputs, root, device, deadline, seed) -> dict:
     out = root / _slug(variant.name)
     if ablation.stage == "tokenizer":
         config = TokenizerConfig(**{**scale.tokenizer_base, **variant.tokenizer})
         train_config = TrainConfig(steps=scale.tokenizer_steps, tokens_per_batch=scale.tokens_per_batch,
                                    warmup_steps=max(1, scale.tokenizer_steps // 10), eval_every=scale.tokenizer_steps,
-                                   eval_tokens_per_batch=scale.eval_tokens_per_batch, deadline=deadline)
+                                   eval_tokens_per_batch=scale.eval_tokens_per_batch, deadline=deadline, seed=seed)
         metrics = train(config, train_config, inputs.tokenizer_data, out, device)
         return _mark(metrics, out)
     pretrain = GeneratorTrainConfig(stage="pretrain", steps=scale.generator_steps, tokens_per_batch=scale.tokens_per_batch,
                                     warmup_steps=max(1, scale.generator_steps // 10), eval_every=scale.generator_steps,
                                     eval_tokens_per_batch=scale.eval_tokens_per_batch, deadline=deadline,
-                                    drop_prompts=variant.drop_prompts)
+                                    drop_prompts=variant.drop_prompts, seed=seed)
     model = {**scale.generator_base, **variant.generator}
     if ablation.stage == "generator":
         return _mark(train_generator(pretrain, inputs.tokenizer, inputs.pairs, out, device, model_overrides=model), out)

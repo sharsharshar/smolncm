@@ -41,6 +41,7 @@ def main() -> None:
     parser.add_argument("--sft", type=Path, default=Path("data/generator/sft"))
     parser.add_argument("--out", type=Path, default=Path("runs/ablations"))
     parser.add_argument("--deadline", type=float, default=None)
+    parser.add_argument("--seed", type=int, default=0, help="repeat runs for error bars; use a separate --out per seed")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
@@ -57,7 +58,7 @@ def main() -> None:
         sys.exit(f"unknown ablations: {unknown}; see --list")
     inputs = Inputs(args.tokenizer_data, args.tokenizer, args.pairs, args.sft)
     for name in names:
-        results = run_ablation(ABLATIONS[name], SCALES[args.scale], inputs, args.out, args.device, args.deadline)
+        results = run_ablation(ABLATIONS[name], SCALES[args.scale], inputs, args.out, args.device, args.deadline, args.seed)
         print(summarize(name, results), flush=True)
 
 
