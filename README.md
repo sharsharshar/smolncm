@@ -93,7 +93,7 @@ when the question is removed (0 means the model ignores the question).
 
 ## Figures
 
-`figures/` holds the plots from the first B300 run (2026-11-02) as PDF (for the paper) and PNG,
+`figures/` holds the plots from the first B300 run (2026-11-02), styled after the NCM paper, as PDF and PNG,
 plus `numbers.json` with every plotted value, since `runs/` is not in git. Regenerate them from a
 local `runs/` with:
 
