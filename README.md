@@ -90,3 +90,20 @@ python scripts/train_ar.py --stage sft --init-from checkpoints/ar-pretrain/model
 Each eval step prints per-level loss and accuracy, level-0 accuracy (exact and within one
 region), BLANK and MORE accuracy, and `prompt_dependence`: how much harder the answers get
 when the question is removed (0 means the model ignores the question).
+
+## Figures
+
+`figures/` holds the plots from the first B300 run (2026-11-02) as PDF (for the paper) and PNG,
+plus `numbers.json` with every plotted value, since `runs/` is not in git. Regenerate them from a
+local `runs/` with:
+
+```
+uv run --group figures python scripts/make_figures.py
+```
+
+- `tokenizer_schedules`: full-depth and per-level reconstruction accuracy for 7 level schedules (3 seeds for 3 of them)
+- `tokenizer_ablations`: nested dropout and decoder depth, 3 seeds each
+- `tokenizer_lr_sweep`: the 5-run learning-rate sweep that picked the tokenizer
+- `generator_ablations`: small-generator variants against the baseline, one seed
+- `canvas_mix`: BLANK, MORE and length accuracy for 3 SFT canvas mixes
+- `training_curves`: NCM pretraining loss by level and AR pretraining loss

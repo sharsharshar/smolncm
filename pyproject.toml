@@ -14,6 +14,9 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest>=8"]
+figures = [
+    "matplotlib>=3.11.2",
+]
 
 # Local development and tests run on CPU, so pull the CPU wheel instead of the
 # multi-gigabyte CUDA build. Colab and clusters ship their own CUDA torch.
