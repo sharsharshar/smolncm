@@ -6,6 +6,7 @@ Full run:    python scripts/prepare_generator_data.py --stage pretrain --train-t
 """
 
 import argparse
+import json
 import math
 import multiprocessing
 import os
@@ -46,6 +47,9 @@ class Job:
 
 def run_job(job: Job, lengths: np.ndarray) -> tuple[str, int, float]:
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+    meta = job.out / "meta.json"
+    if meta.exists():  # finished by an earlier run (meta.json is written last)
+        return job.name, json.loads(meta.read_text())["canvas_tokens"], 0.0
     start = time.perf_counter()
     config = SplitConfig()
     writer = PairWriter(config.region_size, config.max_regions)
@@ -65,7 +69,7 @@ def pretraining_jobs(out: Path, train_tokens: int, val_tokens: int, cosmopedia_s
         ("fineweb", train_tokens * (1 - cosmopedia_share), FINEWEB_PER_SHARD, fineweb_file, FINEWEB_SHARDS - 1),
         ("cosmopedia", train_tokens * cosmopedia_share, COSMOPEDIA_PER_SHARD, cosmopedia_file, COSMOPEDIA_SHARDS - 1),
     ):
-        shards = min(available, max(1, math.ceil(budget / per_shard)))
+        shards = min(available, max(1, math.ceil(budget / 40_000_000)))
         for shard in range(shards):
             jobs.append(Job(f"train-{name}-{shard:03d}", (file_of(shard),), int(budget / shards),
                             out / "train" / f"{name}-{shard:03d}", seed + 100 + len(jobs)))

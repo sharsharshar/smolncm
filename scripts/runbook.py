@@ -81,8 +81,9 @@ class Runbook:
         self.runs = ROOT / "runs"
         self.logs = self.runs / "runbook"
         self.logs.mkdir(parents=True, exist_ok=True)
-        half = args.gpus // 2
-        self.ncm_gpus, self.ar_gpus = tuple(range(half)), tuple(range(half, args.gpus))
+        split = args.ncm_gpus or args.gpus // 2
+        self.ncm_gpus, self.ar_gpus = tuple(range(split)), tuple(range(split, args.gpus))
+        self.matched_tokens: float | None = None
         self.jobs = {job.name: job for job in self._plan()}
         self.done_dir = self.logs / "done"
         self.done_dir.mkdir(exist_ok=True)
@@ -141,10 +142,9 @@ class Runbook:
         p, gpus = self.profile, (self.ncm_gpus if model == "generator" else self.ar_gpus)
         best = json.loads((self.runs / "timing" / f"{model}.json").read_text())["best"]
         deadline = self.end - p.sft_minutes * 60 - FINAL_EVAL_SECONDS
-        seconds = max(60.0, deadline - time.time() - FINAL_EVAL_SECONDS)
         rate = best["tokens_per_s"] * len(gpus) * DDP_EFFICIENCY
         tokens_per_batch = best["tokens_per_gpu"] * len(gpus)
-        tokens = min(p.pretrain_tokens, rate * seconds)
+        tokens = self._matched(deadline)
         steps = max(10, int(tokens // tokens_per_batch))
         self.jobs[f"{'ncm' if model == 'generator' else 'ar'}_pretrain"].notes.append(
             f"plan: {tokens / 1e9:.2f}B tokens in {steps} steps of {tokens_per_batch} at ~{rate:,.0f} tok/s, "
@@ -161,6 +161,20 @@ class Runbook:
                                            "--out", "runs/ncm-pretrain"]
         return self._torchrun(gpus) + ["scripts/train_ar.py", *common, "--data", "data/ar/pretrain",
                                        "--out", "runs/ar-pretrain"]
+
+    def _matched(self, deadline: float) -> float:
+        """One pretraining token count for both models (fairness: same data), set when the first
+        of them starts: whatever the slower of the two can finish before the deadline."""
+        if self.matched_tokens is None:
+            seconds = max(60.0, deadline - time.time() - FINAL_EVAL_SECONDS)
+            rates = []
+            for model, gpus in (("generator", self.ncm_gpus), ("ar", self.ar_gpus)):
+                best = json.loads((self.runs / "timing" / f"{model}.json").read_text())["best"]
+                rates.append(best["tokens_per_s"] * len(gpus) * (DDP_EFFICIENCY if len(gpus) > 1 else 1.0))
+            self.matched_tokens = min(self.profile.pretrain_tokens, min(rates) * seconds)
+            self._say(f"matched pretraining budget: {self.matched_tokens / 1e9:.2f}B tokens per model "
+                      f"(NCM ~{rates[0]:,.0f} tok/s on {len(self.ncm_gpus)} GPUs, AR ~{rates[1]:,.0f} on {len(self.ar_gpus)})")
+        return self.matched_tokens
 
     def _sft(self, model: str) -> list[str]:
         p, gpus = self.profile, (self.ncm_gpus if model == "generator" else self.ar_gpus)
@@ -300,6 +314,7 @@ def main() -> None:
     parser.add_argument("--budget-minutes", type=float, default=170, help="minutes from now until everything must stop")
     parser.add_argument("--profile", choices=sorted(PROFILES), default="full")
     parser.add_argument("--gpus", type=int, default=8)
+    parser.add_argument("--ncm-gpus", type=int, default=None, help="GPUs for NCM (default half); AR gets the rest")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 8), help="data-prep processes")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--poll", type=float, default=5.0)
@@ -308,8 +323,8 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--fresh", action="store_true", help="redo jobs an earlier run already finished")
     args = parser.parse_args()
-    if args.gpus < 2 or args.gpus % 2:
-        sys.exit("--gpus must be an even number of at least 2 (half for NCM, half for AR)")
+    if args.gpus < 2 or (args.ncm_gpus is None and args.gpus % 2) or (args.ncm_gpus and not 0 < args.ncm_gpus < args.gpus):
+        sys.exit("--gpus must be at least 2, split between NCM and AR (--ncm-gpus between 1 and gpus - 1)")
     book = Runbook(args)
     if args.dry_run:
         for job in book.jobs.values():
