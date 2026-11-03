@@ -6,6 +6,7 @@ data-prep worker); they are read as one dataset.
 """
 
 import json
+import resource
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -66,11 +67,20 @@ class _Group:
     offsets: np.ndarray
 
 
+def _allow_open_files() -> None:
+    # Every (part, region count) keeps two memory maps open, so a full pretraining set (250
+    # parts) needs ~8,000 file handles; container defaults allow 1,024 unless raised.
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft < hard:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (hard, hard))
+
+
 class PairDataset:
     def __init__(self, directory: Path) -> None:
         metas = sorted(directory.glob(f"**/{_META}"))
         if not metas:
             raise FileNotFoundError(f"no {_META} under {directory}; run scripts/prepare_generator_data.py first")
+        _allow_open_files()
         self.groups: list[_Group] = []
         layouts = set()
         for meta_path in metas:
@@ -99,8 +109,12 @@ class PairDataset:
         group = self.groups[int(rng.choice(len(self.groups), p=self._share))]
         mean_prompt = len(group.prompts) / len(group.canvas)
         batch = max(1, int(tokens_per_batch // (group.canvas.shape[1] + mean_prompt)))
-        rows = np.sort(rng.integers(0, len(group.canvas), size=batch))
-        return _gather(group, rows, pad_id)
+        rows = rng.integers(0, len(group.canvas), size=batch)
+        # Rows are padded to the longest prompt drawn, so one long prompt can blow far past
+        # the budget; keep a random subset (still a uniform sample) that fits once padded.
+        longest = int((group.offsets[rows + 1] - group.offsets[rows]).max())
+        fits = max(1, int(tokens_per_batch // (group.canvas.shape[1] + longest)))
+        return _gather(group, np.sort(rows[:fits]), pad_id)
 
     def fixed_batches(self, tokens_per_batch: int, pad_id: int) -> list[PairBatch]:
         """The first rows of each region count (from the first part holding it), for evaluation."""

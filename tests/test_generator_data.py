@@ -87,3 +87,35 @@ def test_sft_keeps_chat_formatted_questions_and_skips_overlong_answers(tmp_path)
     batch = PairDataset(tmp_path).fixed_batches(64, pad_id=0)[0]
     assert int(batch.prompt_len[0]) == len(chat_prompt("hi?"))
     assert batch.regions == 2 and (batch.canvas[0, len("hello there") :] == 0).all()
+
+
+def test_many_parts_load_past_a_low_open_file_limit(tmp_path):
+    # Each part keeps two memory maps (canvas, prompt) open per region count. The node's 250
+    # parts needed ~8,000 open files against a default soft limit of 1,024.
+    import os
+    import resource
+
+    for part in range(40):
+        writer = PairWriter(region_size=8, max_regions=4)
+        writer.add(np.arange(3), np.arange(8))
+        writer.save(tmp_path / f"part-{part:03d}")
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (len(os.listdir("/proc/self/fd")) + 20, hard))
+    try:
+        assert len(PairDataset(tmp_path).groups) == 40
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+def test_sampled_batches_stay_within_the_token_budget_after_padding(tmp_path):
+    # Batches are padded to their longest prompt, so sizing them by the mean prompt let a few
+    # long prompts multiply the real batch ~8x (the first node run went out of memory).
+    writer = PairWriter(region_size=8, max_regions=4)
+    rng = np.random.default_rng(0)
+    for _ in range(500):
+        writer.add(np.arange(200 if rng.random() < 0.1 else 2), np.arange(8))
+    writer.save(tmp_path)
+    data = PairDataset(tmp_path)
+    for _ in range(20):
+        batch = data.sample(400, pad_id=0, rng=rng)
+        assert batch.prompt.shape[0] * (batch.prompt.shape[1] + batch.canvas.shape[1]) <= 400
