@@ -119,3 +119,20 @@ def test_sampled_batches_stay_within_the_token_budget_after_padding(tmp_path):
     for _ in range(20):
         batch = data.sample(400, pad_id=0, rng=rng)
         assert batch.prompt.shape[0] * (batch.prompt.shape[1] + batch.canvas.shape[1]) <= 400
+
+
+def test_sampled_batches_are_mostly_real_tokens(tmp_path):
+    # Padding every row to the batch's longest prompt left batches ~40% real tokens on the
+    # node, so the run saw far fewer tokens than its budget; similar lengths batch together.
+    writer = PairWriter(region_size=8, max_regions=4)
+    rng = np.random.default_rng(0)
+    for _ in range(2000):
+        writer.add(np.arange(int(rng.integers(0, 300))), np.arange(8))
+    writer.save(tmp_path)
+    data = PairDataset(tmp_path)
+    real = padded = 0
+    for _ in range(50):
+        batch = data.sample(4000, pad_id=0, rng=rng)
+        real += int(batch.prompt_len.sum()) + batch.canvas.numel()
+        padded += batch.prompt.numel() + batch.canvas.numel()
+    assert real / padded > 0.8

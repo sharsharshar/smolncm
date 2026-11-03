@@ -109,12 +109,21 @@ class PairDataset:
         group = self.groups[int(rng.choice(len(self.groups), p=self._share))]
         mean_prompt = len(group.prompts) / len(group.canvas)
         batch = max(1, int(tokens_per_batch // (group.canvas.shape[1] + mean_prompt)))
-        rows = rng.integers(0, len(group.canvas), size=batch)
-        # Rows are padded to the longest prompt drawn, so one long prompt can blow far past
-        # the budget; keep a random subset (still a uniform sample) that fits once padded.
-        longest = int((group.offsets[rows + 1] - group.offsets[rows]).max())
-        fits = max(1, int(tokens_per_batch // (group.canvas.shape[1] + longest)))
-        return _gather(group, np.sort(rows[:fits]), pad_id)
+        # Rows are padded to the longest prompt in the batch. Sorting a uniform draw by prompt
+        # length and cutting it into runs that fit the budget once padded keeps padding small;
+        # picking one run uniformly gives every drawn row the same chance, so the mix of
+        # prompt lengths is unchanged.
+        rows = rng.integers(0, len(group.canvas), size=8 * batch)
+        lengths = group.offsets[rows + 1] - group.offsets[rows]
+        order = np.argsort(lengths, kind="stable")
+        rows, lengths = rows[order], lengths[order]
+        width, runs, start = group.canvas.shape[1], [], 0
+        for end in range(1, len(rows) + 1):
+            if end == len(rows) or (end + 1 - start) * (width + int(lengths[end])) > tokens_per_batch:
+                runs.append((start, end))
+                start = end
+        start, end = runs[int(rng.integers(len(runs)))]
+        return _gather(group, np.sort(rows[start:end]), pad_id)
 
     def fixed_batches(self, tokens_per_batch: int, pad_id: int) -> list[PairBatch]:
         """The first rows of each region count (from the first part holding it), for evaluation."""
