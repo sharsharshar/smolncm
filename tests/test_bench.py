@@ -1,0 +1,54 @@
+import torch
+
+from smolncm.ar import build_ar
+from smolncm.ar.model import ar_config
+from smolncm.bench import Answer, ar_answer, regions_needed, rouge_l, summarize
+
+
+def test_rouge_l_scores_the_longest_common_word_subsequence():
+    assert rouge_l("the cat sat on the mat", "the cat sat on the mat") == 1.0
+    assert rouge_l("dog", "the cat sat") == 0.0
+    # Common subsequence "the cat the mat" (4 of 6 words each way) -> F1 = 4/6.
+    assert abs(rouge_l("the cat ran to the mat", "the cat sat on the mat") - 4 / 6) < 1e-9
+    assert rouge_l("", "anything") == 0.0
+    # Case and punctuation do not count as differences.
+    assert rouge_l("The cat.", "the cat") == 1.0
+
+
+def test_regions_needed_rounds_up_to_whole_regions():
+    assert regions_needed(1, 32) == 1
+    assert regions_needed(32, 32) == 1
+    assert regions_needed(33, 32) == 2
+
+
+def _answer(model, ref_tokens, tokens, regions, seconds, passes, **extra):
+    return Answer(model=model, question_id=0, text="", reference_tokens=ref_tokens, tokens=tokens,
+                  seconds=seconds, passes=passes, rouge_l=0.5, regions=regions, **extra)
+
+
+def test_summary_reports_length_fit_and_cost_per_model():
+    answers = [
+        _answer("ncm", 64, 60, regions=2, seconds=1.0, passes=5, level0_regions=3, more_fired=0, hit_limit=False),
+        _answer("ncm", 100, 90, regions=5, seconds=2.0, passes=6, level0_regions=4, more_fired=1, hit_limit=False),
+        _answer("ar", 64, 70, regions=None, seconds=4.0, passes=71, hit_limit=False),
+        _answer("ar", 100, 512, regions=None, seconds=9.0, passes=512, hit_limit=True),
+    ]
+    summary = summarize(answers, region_size=32)
+    ncm, ar = summary["ncm"], summary["ar"]
+    assert ncm["n"] == 2 and ar["n"] == 2
+    # Needed regions: 2 and 4. NCM kept 2 and 5: exact on one, within one region on both.
+    assert ncm["regions_exact"] == 0.5 and ncm["regions_within_1"] == 1.0
+    assert ncm["more_fired"] == 0.5
+    assert ar["hit_limit"] == 0.5
+    assert ncm["mean_seconds"] == 1.5 and ar["mean_passes"] == 291.5
+    assert abs(ncm["length_ratio"] - (60 / 64 + 90 / 100) / 2) < 1e-9
+
+
+def test_ar_answer_stops_at_im_end_and_counts_its_steps():
+    torch.manual_seed(0)
+    model = build_ar(ar_config(vocab_size=16, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+                               num_attention_heads=4, num_key_value_heads=2)).eval()
+    tokens, passes, hit_limit = ar_answer(model, prompt=[5, 6, 7], max_new_tokens=8, device="cpu")
+    assert 1 <= passes <= 8 and len(tokens) <= passes
+    assert hit_limit == (passes == 8 and 2 not in tokens)
+    assert 2 not in tokens  # IM_END is the stop marker, never part of the answer

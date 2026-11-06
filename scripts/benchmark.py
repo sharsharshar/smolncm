@@ -1,0 +1,110 @@
+"""Benchmark NCM against the AR baseline on validation questions.
+
+    uv run python scripts/benchmark.py --n 500 --device cuda --out runs/bench/v1
+
+Writes answers.jsonl (one row per answer, for later judging) and summary.json: per-model ROUGE-L,
+length fit, MORE/BLANK behaviour, and time and forward passes per answer, overall and by the
+reference answer's length in regions.
+"""
+
+import argparse
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+import numpy as np
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from smolncm.bench import Answer, ncm_answer, regions_needed, rouge_l, summarize, timed_ar_answer  # noqa: E402
+from smolncm.data.pairs import PairDataset  # noqa: E402
+from smolncm.data.sources import load_text_tokenizer  # noqa: E402
+from smolncm.generator.generate import GenerationSettings  # noqa: E402
+from smolncm.generator.train import load_generator  # noqa: E402
+from smolncm.tokenizer.checkpoint import load_tokenizer  # noqa: E402
+
+
+def sample_questions(data: PairDataset, n: int, pad_id: int, seed: int) -> list[tuple[list[int], list[int]]]:
+    """n random (question, reference answer) pairs, every row equally likely."""
+    rows = [(g, r) for g in data.groups for r in range(len(g.canvas))]
+    picks = np.random.default_rng(seed).choice(len(rows), size=min(n, len(rows)), replace=False)
+    out = []
+    for i in sorted(picks):
+        group, row = rows[i]
+        answer = group.canvas[row].tolist()
+        out.append((group.prompts[group.offsets[row] : group.offsets[row + 1]].tolist(),
+                    answer[: answer.index(pad_id)] if pad_id in answer else answer))
+    return out
+
+
+def by_length(answers: list[Answer], region_size: int) -> dict:
+    """Mean seconds and passes per model, grouped by the reference's region count."""
+    table = {}
+    for a in answers:
+        key = str(regions_needed(a.reference_tokens, region_size))
+        table.setdefault(key, {}).setdefault(a.model, []).append((a.seconds, a.passes))
+    return {k: {m: {"n": len(v), "seconds": float(np.mean([s for s, _ in v])), "passes": float(np.mean([p for _, p in v]))}
+                for m, v in models.items()} for k, models in sorted(table.items(), key=lambda kv: int(kv[0]))}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--ncm", type=Path, default=Path("runs/ncm-sft/generator.pt"))
+    parser.add_argument("--tokenizer", type=Path, default=Path("runs/tokenizer/tokenizer.pt"))
+    parser.add_argument("--ar", type=Path, default=Path("runs/ar-sft/model"))
+    parser.add_argument("--data", type=Path, default=Path("data/generator/sft/val"))
+    parser.add_argument("--n", type=int, default=200)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--percentile", type=float, default=0.7, help="level 0's point used as canvas size")
+    parser.add_argument("--max-new-tokens", type=int, default=512, help="AR limit; NCM's max is max_regions x region")
+    parser.add_argument("--warmup", type=int, default=3, help="untimed answers first (kernels, caches)")
+    parser.add_argument("--out", type=Path, default=Path("runs/bench/latest"))
+    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    args = parser.parse_args()
+
+    from transformers import LlamaForCausalLM
+
+    text = load_text_tokenizer()
+    tokenizer = load_tokenizer(args.tokenizer, args.device).eval()
+    ncm = load_generator(args.ncm, args.device).eval()
+    ar = LlamaForCausalLM.from_pretrained(args.ar).to(args.device).eval()
+    pad_id, region = ncm.config.pad_id, ncm.config.region_size
+    questions = sample_questions(PairDataset(args.data), args.n, pad_id, args.seed)
+    for prompt, _ in questions[: args.warmup]:
+        ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, seed=0), args.device)
+        timed_ar_answer(ar, prompt, 32, args.device)
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    answers = []
+    with (args.out / "answers.jsonl").open("w") as rows:
+        for qid, (prompt, reference) in enumerate(questions):
+            ref_text = text.decode(reference)
+            gen, seconds = ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, seed=qid), args.device)
+            ncm_text = text.decode(gen.tokens)
+            ar_tokens, passes, hit_limit, ar_seconds = timed_ar_answer(ar, prompt, args.max_new_tokens, args.device)
+            ar_text = text.decode(ar_tokens)
+            pair = [
+                Answer("ncm", qid, ncm_text, len(reference), len(gen.tokens), seconds, gen.generator_passes,
+                       rouge_l(ncm_text, ref_text), gen.regions, gen.level0_regions, gen.more_fired),
+                Answer("ar", qid, ar_text, len(reference), len(ar_tokens), ar_seconds, passes,
+                       rouge_l(ar_text, ref_text), hit_limit=hit_limit),
+            ]
+            for a in pair:
+                rows.write(json.dumps({**asdict(a), "question": text.decode(prompt), "reference": ref_text}) + "\n")
+            answers += pair
+            if (qid + 1) % 25 == 0 or qid + 1 == len(questions):
+                s = summarize(answers, region)
+                print(f"{qid + 1}/{len(questions)}  ROUGE-L ncm {s['ncm']['rouge_l']:.3f} ar {s['ar']['rouge_l']:.3f}  "
+                      f"s/answer ncm {s['ncm']['mean_seconds']:.2f} ar {s['ar']['mean_seconds']:.2f}", flush=True)
+
+    summary = {"settings": {k: str(v) for k, v in vars(args).items()}, "device": torch.cuda.get_device_name()
+               if args.device.startswith("cuda") else "cpu", "models": summarize(answers, region),
+               "by_reference_regions": by_length(answers, region)}
+    (args.out / "summary.json").write_text(json.dumps(summary, indent=1))
+    print(json.dumps(summary["models"], indent=1), f"\nwrote {args.out}")
+
+
+if __name__ == "__main__":
+    main()

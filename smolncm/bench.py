@@ -1,0 +1,114 @@
+"""NCM vs AR benchmark pieces: answer one question with each model, score it, summarize.
+
+Speed is measured per answer at batch size 1, the setting where a user waits for a reply.
+"passes" counts model forward passes: NCM's grow with its hierarchy, AR's with answer length.
+"""
+
+import re
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import numpy as np
+import torch
+
+from smolncm.ar.sft import IM_END_ID, START_ID
+from smolncm.generator.generate import GenerationSettings, generate
+
+_WORD = re.compile(r"\w+")
+
+
+@dataclass(frozen=True)
+class Answer:
+    model: str  # "ncm" or "ar"
+    question_id: int
+    text: str
+    reference_tokens: int
+    tokens: int
+    seconds: float
+    passes: int
+    rouge_l: float
+    regions: int | None = None  # NCM: regions kept after BLANK and MORE
+    level0_regions: int | None = None  # NCM: what level 0 asked for
+    more_fired: int | None = None
+    hit_limit: bool = False  # AR: ran out of new tokens before im_end
+
+
+def rouge_l(candidate: str, reference: str) -> float:
+    """ROUGE-L F1 on lowercase words: the longest common subsequence against both lengths."""
+    a, b = _WORD.findall(candidate.lower()), _WORD.findall(reference.lower())
+    if not a or not b:
+        return 0.0
+    previous = [0] * (len(b) + 1)
+    for word in a:
+        current = [0]
+        for j, other in enumerate(b):
+            current.append(previous[j] + 1 if word == other else max(previous[j + 1], current[j]))
+        previous = current
+    common = previous[-1]
+    if common == 0:
+        return 0.0
+    precision, recall = common / len(a), common / len(b)
+    return 2 * precision * recall / (precision + recall)
+
+
+def regions_needed(tokens: int, region_size: int) -> int:
+    return max(1, -(-tokens // region_size))
+
+
+def _sync(device: str) -> None:
+    if device.startswith("cuda"):
+        torch.cuda.synchronize()
+
+
+def ncm_answer(model, tokenizer, prompt: Sequence[int], settings: GenerationSettings, device: str):
+    """(Generation, seconds)."""
+    _sync(device)
+    start = time.perf_counter()
+    out = generate(model, tokenizer, prompt, settings)
+    _sync(device)
+    return out, time.perf_counter() - start
+
+
+@torch.no_grad()
+def ar_answer(model, prompt: Sequence[int], max_new_tokens: int, device: str) -> tuple[list[int], int, bool]:
+    """Greedy answer cut at im_end: (tokens, decode steps, hit the token limit)."""
+    ids = torch.tensor([[START_ID, *prompt]], device=device)
+    out = model.generate(ids, max_new_tokens=max_new_tokens, do_sample=False, eos_token_id=IM_END_ID,
+                         pad_token_id=model.config.pad_token_id or 0)[0, ids.shape[1]:].tolist()
+    if IM_END_ID in out:
+        return out[: out.index(IM_END_ID)], out.index(IM_END_ID) + 1, False
+    return out, len(out), len(out) >= max_new_tokens
+
+
+def timed_ar_answer(model, prompt, max_new_tokens: int, device: str):
+    _sync(device)
+    start = time.perf_counter()
+    tokens, passes, hit_limit = ar_answer(model, prompt, max_new_tokens, device)
+    _sync(device)
+    return tokens, passes, hit_limit, time.perf_counter() - start
+
+
+def summarize(answers: Sequence[Answer], region_size: int) -> dict:
+    """Per-model means: quality, length fit, and cost."""
+    summary = {}
+    for model in sorted({a.model for a in answers}):
+        rows = [a for a in answers if a.model == model]
+        stats = {
+            "n": len(rows),
+            "rouge_l": float(np.mean([a.rouge_l for a in rows])),
+            "length_ratio": float(np.mean([a.tokens / max(1, a.reference_tokens) for a in rows])),
+            "mean_seconds": float(np.mean([a.seconds for a in rows])),
+            "mean_passes": float(np.mean([a.passes for a in rows])),
+            "hit_limit": float(np.mean([a.hit_limit for a in rows])),
+        }
+        if all(a.regions is not None for a in rows):
+            error = [a.regions - regions_needed(a.reference_tokens, region_size) for a in rows]
+            stats |= {
+                "regions_exact": float(np.mean([e == 0 for e in error])),
+                "regions_within_1": float(np.mean([abs(e) <= 1 for e in error])),
+                "regions_mean_error": float(np.mean(error)),
+                "more_fired": float(np.mean([(a.more_fired or 0) > 0 for a in rows])),
+            }
+        summary[model] = stats
+    return summary
