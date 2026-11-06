@@ -50,13 +50,28 @@ $AWS ec2 authorize-security-group-ingress --group-id "$SG" --protocol tcp --port
 MARKET=()
 [ "$SPOT" = 1 ] && MARKET=(--instance-market-options \
   '{"MarketType":"spot","SpotOptions":{"SpotInstanceType":"one-time","InstanceInterruptionBehavior":"terminate"}}')
-ID=$($AWS ec2 run-instances --image-id "$AMI" --instance-type "$TYPE" --key-name "$KEY_NAME" \
-  --security-group-ids "$SG" --iam-instance-profile Name="$ROLE" \
-  --instance-initiated-shutdown-behavior terminate "${MARKET[@]}" \
-  --block-device-mappings "[{\"DeviceName\":\"/dev/sda1\",\"Ebs\":{\"VolumeSize\":$DISK,\"VolumeType\":\"gp3\",\"DeleteOnTermination\":true}}]" \
-  --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$NAME},{Key=project,Value=$PROJECT}]" \
-  --user-data "file://$TMP/user-data.sh" --query 'Instances[0].InstanceId' --output text)
-echo "launched $ID ($TYPE$( [ "$SPOT" = 1 ] && echo ', spot'), job $NAME, cap $HOURS h)"
+# GPU capacity runs out one availability zone at a time, so try every zone that offers the type.
+ZONES=$($AWS ec2 describe-instance-type-offerings --location-type availability-zone \
+  --filters Name=instance-type,Values="$TYPE" --query 'InstanceTypeOfferings[].Location' --output text)
+ID=""
+for ZONE in $ZONES; do
+  SUBNET=$($AWS ec2 describe-subnets --filters Name=vpc-id,Values="$VPC" Name=availability-zone,Values="$ZONE" \
+    Name=default-for-az,Values=true --query 'Subnets[0].SubnetId' --output text)
+  [ "$SUBNET" = "None" ] && continue
+  if ID=$($AWS ec2 run-instances --image-id "$AMI" --instance-type "$TYPE" --key-name "$KEY_NAME" \
+      --subnet-id "$SUBNET" --security-group-ids "$SG" --iam-instance-profile Name="$ROLE" \
+      --instance-initiated-shutdown-behavior terminate "${MARKET[@]}" \
+      --block-device-mappings "[{\"DeviceName\":\"/dev/sda1\",\"Ebs\":{\"VolumeSize\":$DISK,\"VolumeType\":\"gp3\",\"DeleteOnTermination\":true}}]" \
+      --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$NAME},{Key=project,Value=$PROJECT}]" \
+      --user-data "file://$TMP/user-data.sh" --query 'Instances[0].InstanceId' --output text 2>"$TMP/err"); then
+    break
+  fi
+  ID=""
+  grep -q InsufficientInstanceCapacity "$TMP/err" || { cat "$TMP/err" >&2; exit 1; }
+  echo "no $TYPE capacity in $ZONE, trying the next zone"
+done
+[ -n "$ID" ] || { echo "no $TYPE capacity in any zone ($ZONES); try again later or another type" >&2; exit 2; }
+echo "launched $ID ($TYPE in $ZONE$( [ "$SPOT" = 1 ] && echo ", spot"), job $NAME, cap $HOURS h)"
 $AWS ec2 wait instance-running --instance-ids "$ID"
 IP=$($AWS ec2 describe-instances --instance-ids "$ID" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
 cat <<EOF
