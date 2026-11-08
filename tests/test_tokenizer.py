@@ -54,6 +54,29 @@ def test_config_rejects_schedule_not_ending_at_one_token_per_position():
         TokenizerConfig(schedule=(1, 2, 8, 16))
 
 
+def test_config_allows_repeated_levels_but_not_shrinking_ones():
+    # A repeated level is another residual pass at the same resolution: more codes per token
+    # without a finer grid. A shrinking schedule has no meaning.
+    TokenizerConfig(schedule=(1, 2, 8, 32, 32), codebook_sizes=(4096,) * 5)
+    with pytest.raises(ValueError):
+        TokenizerConfig(schedule=(1, 8, 2, 32), codebook_sizes=(4096,) * 4)
+
+
+def test_repeated_final_level_trains_and_decodes(tiny_config):
+    from dataclasses import replace
+
+    config = replace(tiny_config, schedule=(1, 2, 4, 8, 8), codebook_sizes=(32,) * 5)
+    torch.manual_seed(0)
+    tokenizer = NCMTokenizer(config).train()
+    tokens = padded_answers(config, batch=16, regions=2, seed=1)
+    tokenizer.init_codebooks(tokens)
+    out = tokenizer(tokens)
+    out.loss.backward()
+    ids = tokenizer.eval().encode(tokens)
+    assert [i.shape[1] for i in ids] == [2, 4, 8, 16, 16]
+    assert tokenizer.decode(ids).shape == (16, 16, config.vocab_size)
+
+
 def test_learns_to_reconstruct(tiny_config):
     torch.manual_seed(0)
     tokenizer = NCMTokenizer(tiny_config).train()

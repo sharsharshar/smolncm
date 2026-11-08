@@ -49,8 +49,10 @@ def _validate(config: TokenizerConfig) -> None:
     schedule = config.schedule
     if not schedule:
         raise ValueError("schedule must have at least one level")
-    if any(b <= a for a, b in zip(schedule, schedule[1:])):
-        raise ValueError(f"schedule must strictly increase, got {schedule}")
+    # Equal neighbours are allowed: a repeated level is another residual pass at the same
+    # resolution, which adds codes per token without a finer grid.
+    if any(b < a for a, b in zip(schedule, schedule[1:])):
+        raise ValueError(f"schedule must never decrease, got {schedule}")
     if schedule[-1] != config.region_size:
         raise ValueError(
             f"the last level must have one position per token: schedule[-1]={schedule[-1]}, "
