@@ -180,21 +180,49 @@ Running (p5.4xlarge tried first on every launch; none has had capacity):
   0.02 points below 11 levels for about 20% less time per answer. This is the tokenizer the
   generator will use: `runs/tok-9/tokenizer-9lv/tokenizer.pt`.
 
-Queued at 14:45 Central (two L40S slots; each launch tries p5.4xlarge first):
-- `gen-small`: the small generator on the 9-level tokenizer, the check before any full run.
-  Builds 150M tokens of pretraining data into `data/generator/pretrain-150m` in S3, pretrains an
-  8-layer generator (width 576, the full model has 30 layers) for 6,000 steps at 16,384 tokens
-  per batch, fine-tunes 1,500 steps on the SFT data, then writes 20 sampled answers next to AR's
-  in `runs/gen-small/samples/sft_val.md`. Eight layers because nine levels cost 203 positions
-  per 32-token region against 43 before, so a 30-layer model would see too few tokens in hours.
-- `tok-curve-a`: compiled speed benchmark (`benchmark_speed.py --compile`, both models compiled,
-  AR with a static cache), then 8- and 6-level tokenizers on the final recipe (decay 0.99,
-  30,000 steps) for the accuracy-versus-levels curve.
-- `tok-curve-b` (waits for a free slot after those): 7- and 5-level tokenizers, same recipe.
+Small generator result (job `gen-small`, finished 16:20 Central, exit 0; 8 layers, 78M
+parameters, 98M pretraining tokens then 1,500 SFT steps, on the 9-level tokenizer):
 
-Worth knowing when reading the old run: its NCM pretraining stopped early at step 6,970 of its
-schedule, about 0.46B tokens and nowhere near the planned 10B, with 43% accuracy at the finest
-level. Part of the "generator cannot fill in fine levels" finding may be undertraining.
+- The answers are still not readable. 53% of the words in 20 sampled answers repeat the word
+  before them (AR 1.6%, references 2.4%), typically in runs of four: "you you you you", "on on on
+  on". Four is the expansion from 8 to 32 positions per region.
+- Sampling is not the cure. With every level sampled at temperature 1.0 the repeats fall to 1%
+  (references 1.5%), but token overlap with the reference halves (1-gram F1 21% to 10%, 2-gram
+  below 1%): repeated words become unrelated words.
+- Where the text is lost (CPU diagnostic, 40 validation answers, padding counted): give the
+  generator the true codes for the first k levels and let it finish.
+
+| True levels given | Generator finishes | Tokenizer alone on those levels |
+|---|---|---|
+| 0 | 8.9% tokens exact | |
+| 3 (the coarse levels) | 26.4% | 36.2% |
+| 4 (first full-resolution level) | 82.8% | 83.5% |
+| 5 | 93.2% | 94.8% |
+| 7 | 99.0% | 99.9% |
+
+  Token identity is decided at the first full-resolution level (36% to 84% in the tokenizer),
+  and the generator cannot make that step: from perfect coarse codes it reaches 26%, worse than
+  decoding the coarse codes alone. Its later levels add nothing either (82.8 against 83.5). This
+  is the same failure the first run showed (31-38% from true coarse codes), now with a tokenizer
+  that is not the cause. Teacher-forced code accuracy by level after SFT: 14 / 14 / 15 / 40 / 62
+  / 49 / 37 / 30 / 28%.
+- What it does not settle: this generator is small and saw little text, so a 30-layer model on
+  far more tokens would do better at that step. But the step asks for 32 tokens to be chosen in
+  parallel from 8 codes, and the later levels are small residual corrections that cannot re-decide
+  a token, so more capacity may not be enough. The NCM authors avoid this with many gradual
+  levels (their OpenWebText schedule grows by a few positions per level).
+
+Running or queued at 16:35 Central (each launch tries p5.4xlarge first):
+- `gen-gentle` (waiting for a GPU): the same small generator on two gentler tokenizers already in
+  S3, 10 levels (1-2-4-8-16-16 then four 32s) and 16 levels, to see whether smaller steps raise
+  the 26%. Also saves the text tokenizer to `runs/gen-gentle/cosmo2-tokenizer.json`.
+- `tok-curve-a` (running): 8- and 6-level tokenizers for the accuracy-versus-levels curve.
+- `tok-curve-b` (held): corrected compiled speed benchmark, then 7- and 5-level tokenizers. Held
+  because the curve only matters if the full-resolution-only schedules can be generated at all.
+
+Decision for the owner once `gen-gentle` reports: the schedule. The 9-level choice optimized
+reconstruction and speed; the generator result says the step from 8 to 32 positions is the
+problem, which pulls towards more, smaller steps and so towards more passes.
 
 Spend so far is roughly $20 to $25 of L40S time (about 11 instance hours at about $1.90 to $2.24
 per hour, prices from memory); the cloud key cannot read billing, so check the console for the real figure.
