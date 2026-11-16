@@ -77,9 +77,9 @@ def ncm_answers(model: NCMGenerator, tokenizer: NCMTokenizer, prompt: torch.Tens
 
 
 @torch.no_grad()
-def ar_answers(model, prompt: torch.Tensor, tokens: int) -> None:
+def ar_answers(model, prompt: torch.Tensor, tokens: int, **generate_kwargs) -> None:
     model.generate(prompt, max_new_tokens=tokens, min_new_tokens=tokens, do_sample=False, eos_token_id=None,
-                   pad_token_id=0)
+                   pad_token_id=0, **generate_kwargs)
 
 
 def main() -> None:
@@ -94,6 +94,8 @@ def main() -> None:
     parser.add_argument("--warmup", type=int, default=2)
     parser.add_argument("--layers", type=int, default=None, help="override depth of both models, for quick local runs")
     parser.add_argument("--bf16", action="store_true", help="run both models under bf16 autocast")
+    parser.add_argument("--compile", choices=("none", "default", "reduce-overhead"), default="none",
+                        help="torch.compile both models the same way; AR also switches to a static key/value cache")
     parser.add_argument("--out", type=Path, default=Path("runs/speed/latest"))
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
@@ -103,18 +105,26 @@ def main() -> None:
     generator = torch.Generator().manual_seed(0)
     rows = []
     ar = build_ar(ar_config(**({"num_hidden_layers": args.layers} if args.layers else {}))).to(device).eval()
+    ar_kwargs = {}
+    if args.compile != "none":
+        # The standard recipe for fast AR decoding: fixed-size cache so the compiled graph is reused every token.
+        ar.forward = torch.compile(ar.forward, mode=args.compile)
+        ar_kwargs["cache_implementation"] = "static"
     for batch in args.batches:
         prompt = torch.randint(1, 49_152, (batch, args.prompt), generator=generator).to(device)
         for regions in args.regions:
             tokens = regions * 32
             with autocast:
-                seconds = _timed(lambda: ar_answers(ar, prompt, tokens), device, args.repeats, args.warmup)
+                seconds = _timed(lambda: ar_answers(ar, prompt, tokens, **ar_kwargs), device, args.repeats, args.warmup)
             rows.append({"model": "ar", "batch": batch, "tokens": tokens, "passes": tokens, "seconds": seconds})
             print(json.dumps(rows[-1]), flush=True)
     del ar
     for text in args.schedules:
         schedule = tuple(int(n) for n in text.split(","))
         model, tokenizer = build_ncm(schedule, args.layers, device)
+        if args.compile != "none":
+            model.forward = torch.compile(model.forward, mode=args.compile)
+            tokenizer.decoder = torch.compile(tokenizer.decoder, mode=args.compile)
         for batch in args.batches:
             prompt = torch.randint(1, 49_152, (batch, args.prompt), generator=generator).to(device)
             for regions in args.regions:
@@ -131,8 +141,10 @@ def main() -> None:
         if row["model"] == "ncm":
             row["speedup_vs_ar"] = ar_time[(row["batch"], row["tokens"])] / row["seconds"]
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / ("speed_bf16.json" if args.bf16 else "speed.json")).write_text(json.dumps(
+    name = "speed" + ("_bf16" if args.bf16 else "") + ("" if args.compile == "none" else f"_compile-{args.compile}")
+    (args.out / f"{name}.json").write_text(json.dumps(
         {"device": torch.cuda.get_device_name(0) if device.startswith("cuda") else "cpu", "bf16": args.bf16,
+         "compile": args.compile,
          "prompt_tokens": args.prompt, "rows": rows}, indent=1))
     print(f"{'schedule':<44}{'batch':>6}{'tokens':>7}{'NCM s':>9}{'AR s':>9}{'AR/NCM':>8}")
     for row in rows:
