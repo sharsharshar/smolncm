@@ -101,14 +101,14 @@ Decision for the owner: which schedule the generator is built on. Every level is
 pass, and the design assumed 5. Candidates: 7 levels at 98.6%, 9 at 99.2%, 11 at 99.5%, 16 at
 99.7-99.8%. Until that is chosen the small-generator check (step 4) cannot start.
 
-Added at 10:25 Central: `tok-deep` finished (exit 0, instance terminated). Twenty levels reach
+Added at 09:25 Central: `tok-deep` finished (exit 0, instance terminated). Twenty levels reach
 in 8,000 steps the 99.83% that sixteen needed 30,000 for, then flatten at the same value, which
 fits the rare-vocabulary ceiling. The authors' codebook decay of 0.99 is worth 0.13 points at
 sixteen levels (99.78 against 99.65 with 0.95) at no cost in generator passes, with more of the
 codebook in use (82% of fine-level entries against about 55%). A 16,384-entry codebook is worth
 about the same (99.76) but uses only 44% of its entries.
 
-Added at 11:25 Central: `tok-restart` finished (exit 0, instance terminated). Dead-code restarts
+Added at 10:25 Central: `tok-restart` finished (exit 0, instance terminated). Dead-code restarts
 make no clear difference to reconstruction: 99.58% without against 99.65% with at 16 levels, and
 99.06% without against 99.0% with at 10. Both gaps are within what a single run can show (there
 is no seed option, so every number here is one run). Whether restarts hurt generation, as the
