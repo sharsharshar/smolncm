@@ -143,6 +143,16 @@ Speed results (job `tok-11`, one L40S, 2026-11-16; both models plain PyTorch, AR
   batches above 32, where NCM's 8-times-larger arithmetic should close the gap further, and an
   optimized AR decoder (compiled, static cache), which would lower every ratio.
 
+Compiled speed, first pass (job `tok-curve-a`, one L40S, 15:45 Central; `--compile default`):
+AR compiled with a static cache takes 0.50 / 2.0 / 4.0 s for 64 / 256 / 512 tokens at batch 1,
+2.6 times faster than uncompiled. The 4-level NCM takes 0.061 s (1.9 times faster than
+uncompiled). The 9-level NCM row is NOT a fair measurement: torch stopped recompiling after 8
+shapes and the 9-level model ran uncompiled (0.235 s, unchanged), so compiled AR was compared
+with uncompiled NCM. As measured that is 2.1x / 8.5x / 17x at 64 / 256 / 512 tokens, batch 1,
+and 5.0x at 512 tokens, batch 32; treat these as a floor. Fixed in `031ef6f` (recompile limit
+raised; the reduce-overhead mode crashed and was dropped). The rerun is the first step of
+`tok-curve-b`.
+
 Added at 09:25 Central: `tok-deep` finished (exit 0, instance terminated). Twenty levels reach
 in 8,000 steps the 99.83% that sixteen needed 30,000 for, then flatten at the same value, which
 fits the rare-vocabulary ceiling. The authors' codebook decay of 0.99 is worth 0.13 points at
