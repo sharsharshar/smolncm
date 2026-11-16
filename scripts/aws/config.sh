@@ -1,7 +1,12 @@
 # Shared settings for the AWS scripts; sourced, not run.
-PROFILE=${AWS_PROFILE:-smolncm}
-REGION=${AWS_REGION:-us-east-1}
-AWS="aws --profile $PROFILE --region $REGION"
+REGION=${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}
+# A cloud session has no SSO login: it gets an access key in the environment, which the CLI
+# picks up by itself. On the laptop, use the SSO profile.
+if [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
+  AWS="aws --region $REGION"
+else
+  AWS="aws --profile ${AWS_PROFILE:-smolncm} --region $REGION"
+fi
 PROJECT=smolncm
 ROLE=smolncm-ec2
 SECURITY_GROUP=smolncm-ssh
