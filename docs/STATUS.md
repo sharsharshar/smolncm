@@ -104,8 +104,8 @@ found on any attempt all night, and L40S capacity came and went):
 - `tok-restart` (waiting for a GPU): 16 and 10 levels with dead-code restarts off
   (`--dead-fraction 0`, added in `797d685`), the ablation from step 3.
 
-Spend so far is roughly $30 of L40S time, estimated from instance hours at about $1.90 to $2.24
-per hour; the cloud key cannot read billing, so check the console for the real figure.
+Spend so far is roughly $20 to $25 of L40S time (about 11 instance hours at about $1.90 to $2.24
+per hour, prices from memory); the cloud key cannot read billing, so check the console for the real figure.
 
 ## Next steps, in order
 
