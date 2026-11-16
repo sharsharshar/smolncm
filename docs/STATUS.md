@@ -110,6 +110,33 @@ models from `runs/node-run-1`), then untrained NCM at 4, 7, 9, 11 and 16 levels 
 batch 1, 8 and 32 (`scripts/benchmark_speed.py`), then the 11-level tokenizer for 30,000 steps.
 It also rebuilds the SFT data into `data/generator/sft` in S3.
 
+Speed results (job `tok-11`, one L40S, 2026-11-16; both models plain PyTorch, AR through
+`generate()` with its key/value cache, about 20 ms per token):
+
+- Old trained models, 200 validation questions, one answer at a time: NCM (4 levels) 0.136 s per
+  answer in 5.1 passes, AR 5.25 s in 227 passes: 39 times faster on average. By reference length:
+  2.6x for one-region answers, about 25x for 2 to 7 regions, about 50x for 8 or more. NCM's
+  answers are still word salad (ROUGE-L 0.158 against 0.287), so only the timing counts.
+- Untrained models, fixed answer lengths, seconds for the whole batch in fp32 (AR over NCM):
+
+| Levels | 64 tokens, batch 1 | 256, batch 1 | 512, batch 1 | 512, batch 8 | 512, batch 32 |
+|---|---|---|---|---|---|
+| 4 | 11x | 44x | 88x | 70x | 33x |
+| 7 | 7.0x | 28x | 56x | 35x | 12x |
+| 9 | 5.4x | 21x | 43x | 26x | 8.0x |
+| 11 | 4.3x | 17x | 36x | 21x | 6.1x |
+| 16 | 3.2x | 13x | 26x | 16x | 5.0x |
+
+  NCM costs about 27 ms per pass at batch 1 whatever the length (0.12 s at 4 levels, 0.24 s at
+  9, 0.29 s at 11); AR takes 1.3 s, 5.2 s and 10.3 s for 64, 256 and 512 tokens at any batch up
+  to 32. Under bf16 autocast NCM holds its batch-1 time up to batch 8 and 11 levels is 18x at
+  512 tokens, batch 32. The 4-level untrained time (0.117 s) matches the trained one (0.136 s
+  with level 0 and MORE), so shape-only timing is a fair stand-in.
+- Reading: every level costs speed in proportion, 11 levels keeps about 40% of the 4-level
+  speedup, and NCM stays several times faster than AR in every cell measured. Not measured:
+  batches above 32, where NCM's 8-times-larger arithmetic should close the gap further, and an
+  optimized AR decoder (compiled, static cache), which would lower every ratio.
+
 Added at 09:25 Central: `tok-deep` finished (exit 0, instance terminated). Twenty levels reach
 in 8,000 steps the 99.83% that sixteen needed 30,000 for, then flatten at the same value, which
 fits the rare-vocabulary ceiling. The authors' codebook decay of 0.99 is worth 0.13 points at
