@@ -119,3 +119,62 @@ def test_dead_entries_move_onto_the_data():
         quantizer(data, update=True)
 
     assert quantizer.codebook(0).abs().max() < 2.0
+
+
+def _fixed_config(tiny_config, **overrides):
+    from dataclasses import replace
+
+    return replace(tiny_config, prequant_norm=True, tie_output=False, level_filter=True, ema_decay=0.95, **overrides)
+
+
+def test_fixes_keep_regions_independent(tiny_config):
+    # The normalization is per position and the level filter stays inside a region, so
+    # BLANK can still drop trailing regions without changing the codes before them.
+    config = _fixed_config(tiny_config)
+    torch.manual_seed(0)
+    tokenizer = NCMTokenizer(config).eval()
+    tokens = padded_answers(config, batch=16, regions=4, seed=1)
+    tokenizer.init_codebooks(tokens)
+    full = tokenizer.encode(tokens)
+    first_three = tokenizer.encode(tokens[:, : 3 * config.region_size])
+    for level, positions in enumerate(config.schedule):
+        assert torch.equal(full[level][:, : 3 * positions], first_three[level]), f"level {level + 1}"
+
+
+def test_untied_output_has_its_own_weights(tiny_config):
+    tokenizer = NCMTokenizer(_fixed_config(tiny_config))
+    assert tokenizer.decoder.output.weight.data_ptr() != tokenizer.embedding.weight.data_ptr()
+
+
+def test_level_filter_trains_and_decoding_matches_encoding(tiny_config):
+    config = _fixed_config(tiny_config)
+    torch.manual_seed(0)
+    tokenizer = NCMTokenizer(config).train()
+    # 16 x 3 regions = 48 level-1 vectors: k-means needs at least one per codebook entry (32).
+    tokens = padded_answers(config, batch=16, regions=3, seed=2)
+    tokenizer.init_codebooks(tokens)
+    tokenizer(tokens).loss.backward()
+    assert tokenizer.quantizer.filters[1].conv.weight.grad.abs().sum() > 0
+    # Rebuilding from codes must give the canvas the encoder used, filter included.
+    tokenizer.eval()
+    with torch.no_grad():
+        encoding = tokenizer.quantizer(tokenizer.embed(tokens))
+        rebuilt = tokenizer.quantizer.canvas_from_ids(encoding.ids)
+    assert torch.allclose(rebuilt, torch.stack(encoding.contributions).sum(0), atol=1e-5)
+
+
+def test_fixed_tokenizer_learns_to_reconstruct(tiny_config):
+    config = _fixed_config(tiny_config)
+    torch.manual_seed(0)
+    tokenizer = NCMTokenizer(config).train()
+    tokens = padded_answers(config, batch=64, regions=4, seed=4)
+    tokenizer.init_codebooks(tokens)
+    optimizer = torch.optim.AdamW(tokenizer.parameters(), lr=3e-3)
+    for _ in range(300):
+        loss = tokenizer(tokens).loss
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    tokenizer.eval()
+    accuracy = (tokenizer(tokens).logits.argmax(-1) == tokens).float().mean().item()
+    assert accuracy > 0.95, f"reconstruction accuracy {accuracy:.3f}"

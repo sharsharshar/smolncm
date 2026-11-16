@@ -35,8 +35,17 @@ class NCMTokenizer(nn.Module):
             ema_decay=config.ema_decay,
             dead_fraction=config.dead_fraction,
             restart_every=config.restart_every,
+            region_size=config.region_size,
+            level_filter=config.level_filter,
         )
+        # No learnable scale on purpose: distances to codebook entries are not scale-invariant.
+        self.prequant = nn.LayerNorm(config.dim, elementwise_affine=False) if config.prequant_norm else None
         self.decoder = CanvasDecoder(config, self.embedding)
+
+    def embed(self, tokens: Tensor) -> Tensor:
+        """Token IDs (B, L) -> the vectors the quantizer sees (B, L, d)."""
+        z = self.embedding(tokens)
+        return z if self.prequant is None else self.prequant(z)
 
     def forward(self, tokens: Tensor, cutoff: int | None = None) -> TokenizerOutput:
         """Encode tokens (B, L), decode from the first `cutoff` levels, and score.
@@ -45,7 +54,7 @@ class NCMTokenizer(nn.Module):
         In eval mode it defaults to all levels. Training mode also updates the codebooks.
         """
         self._check_tokens(tokens)
-        z = self.embedding(tokens)
+        z = self.embed(tokens)
         encoding = self.quantizer(z, update=self.training)
         cutoffs = self._cutoffs(tokens.shape[0], cutoff, tokens.device)
         keep = (torch.arange(self.config.num_levels, device=tokens.device) < cutoffs[:, None]).to(z.dtype)
@@ -57,8 +66,17 @@ class NCMTokenizer(nn.Module):
         logits = self.decoder(z + (canvas - z).detach())
         reconstruction = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), tokens.reshape(-1))
         commitment = F.mse_loss(z, canvas)
+        loss = reconstruction + self.config.commitment_beta * commitment
+        if self.quantizer.filters is not None:
+            # The filters learn only from pulling each cumulative canvas toward z, as in the
+            # authors' code; the decoder's straight-through gradient never reaches them.
+            running, fit = torch.zeros_like(z), 0.0
+            for level, part in enumerate(encoding.raw):
+                running = running + self.quantizer.filters[level](part)
+                fit = fit + F.mse_loss(running, z.detach())
+            loss = loss + fit / len(encoding.raw)
         return TokenizerOutput(
-            loss=reconstruction + self.config.commitment_beta * commitment,
+            loss=loss,
             reconstruction_loss=reconstruction,
             commitment_loss=commitment,
             logits=logits,
@@ -70,7 +88,7 @@ class NCMTokenizer(nn.Module):
     def encode(self, tokens: Tensor) -> tuple[Tensor, ...]:
         """Token IDs (B, L) -> code IDs per level, each (B, n_k). Never updates codebooks."""
         self._check_tokens(tokens)
-        return self.quantizer(self.embedding(tokens), update=False).ids
+        return self.quantizer(self.embed(tokens), update=False).ids
 
     @torch.no_grad()
     def decode(self, ids: Sequence[Tensor]) -> Tensor:
@@ -81,7 +99,7 @@ class NCMTokenizer(nn.Module):
     def init_codebooks(self, tokens: Tensor, iters: int = 10) -> None:
         """k-means initialize the codebooks from a sample of token IDs (B, L)."""
         self._check_tokens(tokens)
-        self.quantizer.init_from_data(self.embedding(tokens), iters)
+        self.quantizer.init_from_data(self.embed(tokens), iters)
 
     def _cutoffs(self, batch: int, cutoff: int | None, device: torch.device) -> Tensor:
         levels = self.config.num_levels

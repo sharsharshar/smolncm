@@ -27,6 +27,15 @@ class TokenizerConfig:
     ema_decay: float = 0.99
     dead_fraction: float = 0.01  # dead = running usage below this share of an even split
     restart_every: int = 100  # training steps between dead-entry checks
+    # Fixes from comparing against the NCM authors' tokenizer. Off by default so checkpoints
+    # trained before them still load. prequant_norm: normalize each position's vector before
+    # quantizing, so its scale cannot drift away from the codebooks. tie_output: score words
+    # with the input embedding table; tying rewards growing those vectors, which is the
+    # drift. level_filter: a learned 3-wide filter inside each region after each level's
+    # expand, so a level can add shapes rather than flat blocks.
+    prequant_norm: bool = False
+    tie_output: bool = True
+    level_filter: bool = False
 
     def __post_init__(self) -> None:
         _validate(self)

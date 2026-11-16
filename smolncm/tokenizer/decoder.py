@@ -10,7 +10,7 @@ class CanvasDecoder(nn.Module):
     """A small bidirectional transformer over the whole canvas: (B, L, d) -> (B, L, vocab).
 
     Kept small on purpose: it should transcribe the codes, not author text. The output
-    layer reuses the token embedding table (weight tying).
+    layer reuses the token embedding table unless config.tie_output is off.
     """
 
     def __init__(self, config: TokenizerConfig, token_embedding: nn.Embedding) -> None:
@@ -28,9 +28,16 @@ class CanvasDecoder(nn.Module):
         )
         self.blocks = nn.TransformerEncoder(layer, num_layers=config.decoder_layers, enable_nested_tensor=False)
         self.norm = nn.LayerNorm(config.dim)
-        self.token_embedding = token_embedding
+        if config.tie_output:
+            self.token_embedding = token_embedding
+        else:
+            self.output = nn.Linear(config.dim, config.vocab_size, bias=False)
+            nn.init.normal_(self.output.weight, std=0.02)
 
     def forward(self, canvas: Tensor) -> Tensor:
         positions = torch.arange(canvas.shape[1], device=canvas.device)
         hidden = self.blocks(canvas + self.position(positions))
-        return self.norm(hidden) @ self.token_embedding.weight.T
+        hidden = self.norm(hidden)
+        if hasattr(self, "output"):
+            return self.output(hidden)
+        return hidden @ self.token_embedding.weight.T

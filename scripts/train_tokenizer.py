@@ -31,6 +31,10 @@ def main() -> None:
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--schedule", default=None, help="codes per region at each level, e.g. 1,2,4,8,16,32")
     parser.add_argument("--codebook-size", type=int, default=None, help="entries in every level's codebook")
+    parser.add_argument("--prequant-norm", action="store_true", help="normalize vectors before quantizing")
+    parser.add_argument("--untie-output", action="store_true", help="separate output layer for word scores")
+    parser.add_argument("--level-filter", action="store_true", help="learned in-region filter after each level")
+    parser.add_argument("--ema-decay", type=float, default=None, help="codebook moving-average decay")
     parser.add_argument("--compile", action="store_true", help="torch.compile (decided by the runbook's timing run)")
     parser.add_argument("--deadline", type=float, default=None, help="unix time to checkpoint, evaluate and stop")
     parser.add_argument("--checkpoint-every", type=int, default=defaults.checkpoint_every)
@@ -53,6 +57,8 @@ def main() -> None:
         config = replace(config, schedule=schedule, codebook_sizes=(config.codebook_sizes[0],) * len(schedule))
     if args.codebook_size:
         config = replace(config, codebook_sizes=(args.codebook_size,) * config.num_levels)
+    config = replace(config, prequant_norm=args.prequant_norm, tie_output=not args.untie_output,
+                     level_filter=args.level_filter, ema_decay=args.ema_decay or config.ema_decay)
     metrics = train(config, train_config, args.data, args.out, args.device)
     print("final:", metrics)
 
