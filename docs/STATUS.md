@@ -24,6 +24,10 @@ generator's jumps too. Rerunning SFT or pretraining on the current tokenizer wou
 | v3 | 16,384-entry codebooks | 84.0% at step 2,000, falling to 80.2% at 8,000 |
 | tok-fix A | norm + untied output + EMA decay 0.95 | 74.0% at 2,000, rising to 76.3% at 8,000 |
 | tok-fix A+B | A plus the level filter | 74.8% at 2,000, rising to 76.9% at 8,000 |
+| tok-cap2 a | A+B, schedule 1-2-8-32-32 | 88.9 / 92.2 / 93.1 / 93.3% at 2k/4k/6k/8k, commitment 0.42 |
+| tok-cap2 b | A+B, 16,384-entry codebooks | 87.7 / 88.2 / 88.5 / 88.5%, commitment 0.50 |
+| tok-levels c | A+B, 1-2-4-8-16-16-32-32-32-32, 8,192 entries | 96.7 / 98.2 / 98.8 / 99.0%, commitment 0.31 |
+| tok-levels b | same schedule, 4,096 entries | 95.5 / 98.2 / 98.9% at 2k/4k/6k (8k pending) |
 
 More training does not help, more capacity helps far less than it should, and accuracy can fall as
 training goes on. In the long run the commitment loss (distance between the encoder's vectors and
@@ -59,6 +63,14 @@ levels of 8,192 entries over 1,024 tokens; LM1B: 12 levels over 128), ours spend
 encoder is a plain embedding lookup and their decoder one block, like ours, so code count is the
 largest remaining difference. More levels means more generator passes: the owner picks the point
 on the accuracy-versus-levels curve.
+
+Interim reading (02:20 Central, both jobs still running): codes per token is the lever. On the
+stable recipe capacity no longer decays: every variant keeps rising and commitment stays flat.
+Ten levels reach 99.0% of tokens and 48% of whole 512-token sequences exact (A+B: 76.9% and 1.4%).
+Doubling the codebook at ten levels adds almost nothing at step 6,000 (98.8 vs 98.9), so levels
+matter more than entries. Still to come: tok-cap2 c and d, tok-levels a and d (16 levels).
+Follow-up queued for the next free GPU: `tok-long2`, the ten-level 8,192-entry variant for 30,000
+steps, since it was still rising at 8,000. No p5.4xlarge capacity at 02:21.
 
 Overnight procedure (the owner asked for no interaction until morning): when a job ends, record
 its numbers in the table above, commit and push, then launch the round that follows from them.
