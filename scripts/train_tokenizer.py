@@ -35,6 +35,8 @@ def main() -> None:
     parser.add_argument("--untie-output", action="store_true", help="separate output layer for word scores")
     parser.add_argument("--level-filter", action="store_true", help="learned in-region filter after each level")
     parser.add_argument("--ema-decay", type=float, default=None, help="codebook moving-average decay")
+    parser.add_argument("--dead-fraction", type=float, default=None,
+                        help="restart entries used less than this share of an even split; 0 turns restarts off")
     parser.add_argument("--compile", action="store_true", help="torch.compile (decided by the runbook's timing run)")
     parser.add_argument("--deadline", type=float, default=None, help="unix time to checkpoint, evaluate and stop")
     parser.add_argument("--checkpoint-every", type=int, default=defaults.checkpoint_every)
@@ -59,6 +61,8 @@ def main() -> None:
         config = replace(config, codebook_sizes=(args.codebook_size,) * config.num_levels)
     config = replace(config, prequant_norm=args.prequant_norm, tie_output=not args.untie_output,
                      level_filter=args.level_filter, ema_decay=args.ema_decay or config.ema_decay)
+    if args.dead_fraction is not None:
+        config = replace(config, dead_fraction=args.dead_fraction)
     metrics = train(config, train_config, args.data, args.out, args.device)
     print("final:", metrics)
 

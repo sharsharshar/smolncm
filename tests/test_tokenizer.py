@@ -121,6 +121,25 @@ def test_dead_entries_move_onto_the_data():
     assert quantizer.codebook(0).abs().max() < 2.0
 
 
+def test_a_dead_fraction_of_zero_turns_restarts_off():
+    quantizer = MultiscaleQuantizer(
+        dim=2, group_sizes=(1,), codebook_sizes=(4,), ema_decay=0.5, dead_fraction=0.0, restart_every=1
+    )
+    far = torch.tensor([[100.0, 100.0], [-100.0, 100.0]])
+    quantizer.set_codebook(0, torch.cat([torch.tensor([[0.0, 0.0], [1.0, 1.0]]), far]))
+    generator = torch.Generator().manual_seed(0)
+    data = torch.cat([torch.zeros(1, 32, 2), torch.ones(1, 32, 2)], dim=1)
+    data = data + 0.05 * torch.randn(data.shape, generator=generator)
+
+    for _ in range(10):
+        quantizer(data, update=True)
+
+    # The unused entries decay toward zero under the moving average but are never re-seeded
+    # onto the data, so their direction survives.
+    unused = quantizer.codebook(0)[2:]
+    assert torch.allclose(unused / unused.norm(dim=1, keepdim=True), far / far.norm(dim=1, keepdim=True), atol=1e-4)
+
+
 def _fixed_config(tiny_config, **overrides):
     from dataclasses import replace
 
