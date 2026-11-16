@@ -37,6 +37,9 @@ generator's jumps too. Rerunning SFT or pretraining on the current tokenizer wou
 | tok-full c | A+B, 1-2-8 then 8x 32 (11 levels) | 98.84 / 99.31 / 99.45 / 99.48%, commitment 0.23 |
 | tok-full d | A+B, 16 levels, 4,096 entries | 98.84 / 99.53 / 99.64 / 99.65%, commitment 0.19 |
 | tok-long2 | 16 levels, 8,192 entries, 30,000 steps | 99.49% at 3,000, 99.73 at 6,000, 99.79 at 15,000, 99.83 at 30,000, commitment 0.25 |
+| tok-deep a | A+B, 20 levels (twelve 32s), 4,096 entries | 99.56 / 99.78 / 99.84 / 99.83%, commitment 0.20 |
+| tok-deep b | A+B, 16 levels, 4,096 entries, codebook decay 0.99 | 99.28 / 99.70 / 99.77 / 99.78%, commitment 0.28 |
+| tok-deep c | A+B, 16 levels, 16,384 entries | 99.55 / 99.74 / 99.78 / 99.76%, commitment 0.21 |
 
 More training does not help, more capacity helps far less than it should, and accuracy can fall as
 training goes on. In the long run the commitment loss (distance between the encoder's vectors and
@@ -96,13 +99,20 @@ Decision for the owner: which schedule the generator is built on. Every level is
 pass, and the design assumed 5. Candidates: 7 levels at 98.6%, 9 at 99.2%, 11 at 99.5%, 16 at
 99.7-99.8%. Until that is chosen the small-generator check (step 4) cannot start.
 
-Still running or queued when this was written (each tries p5.4xlarge first; no H100 capacity was
-found on any attempt all night, and L40S capacity came and went):
-- `tok-deep` (running since 06:48): 20 levels with twelve full; 16 levels with codebook decay
-  0.99; 16 levels with 16,384 entries.
-- `tok-lr` (waiting for a GPU): 16 levels at learning rates 4e-4 and 1e-4.
-- `tok-restart` (waiting for a GPU): 16 and 10 levels with dead-code restarts off
-  (`--dead-fraction 0`, added in `797d685`), the ablation from step 3.
+Added at 10:25 Central: `tok-deep` finished (exit 0, instance terminated). Twenty levels reach
+in 8,000 steps the 99.83% that sixteen needed 30,000 for, then flatten at the same value, which
+fits the rare-vocabulary ceiling. The authors' codebook decay of 0.99 is worth 0.13 points at
+sixteen levels (99.78 against 99.65 with 0.95) at no cost in generator passes, with more of the
+codebook in use (82% of fine-level entries against about 55%). A 16,384-entry codebook is worth
+about the same (99.76) but uses only 44% of its entries.
+
+Running or queued (each tries p5.4xlarge first; no H100 capacity was found on any attempt, and
+L40S capacity came and went):
+- `tok-restart` (running since 09:20): 16 and 10 levels with dead-code restarts off
+  (`--dead-fraction 0`, added in `797d685`), the ablation from step 3. First variant done: 99.58%
+  at 16 levels against 99.65% with restarts, so restarts help reconstruction a little.
+- `tok-lr` (waiting for a GPU): 20 levels with decay 0.99 (the two gains combined), and 16 levels
+  at learning rates 4e-4 and 1e-4.
 
 Spend so far is roughly $20 to $25 of L40S time (about 11 instance hours at about $1.90 to $2.24
 per hour, prices from memory); the cloud key cannot read billing, so check the console for the real figure.
