@@ -45,6 +45,7 @@ generator's jumps too. Rerunning SFT or pretraining on the current tokenizer wou
 | tok-lr c | A+B, 20 levels, 4,096 entries, decay 0.99 | 99.71 / 99.85 / 99.88 / 99.88%, commitment 0.20 |
 | tok-lr a | A+B, 16 levels, 4,096 entries, lr 4e-4 | 99.54 / 99.74 / 99.76 / 99.77%, commitment 0.25 |
 | tok-lr b | A+B, 16 levels, 4,096 entries, lr 1e-4 | 97.02 / 98.80 / 99.12 / 99.18%, commitment 0.25 |
+| tok-11 | A+B, 11 levels (1-2-8 then eight 32s), 4,096 entries, decay 0.99, 30,000 steps | 99.71% at 3,000, 99.81 at 6,000, 99.89 at 15,000, 99.90 at 30,000, commitment 0.18 |
 
 More training does not help, more capacity helps far less than it should, and accuracy can fall as
 training goes on. In the long run the commitment loss (distance between the encoder's vectors and
@@ -158,10 +159,14 @@ stack: 20 levels with 0.99 reach 99.88%, the best so far (89% of whole sequences
 rate matters in one direction: 4e-4 gives 99.77% at 16 levels against 99.65% at 2e-4, and 1e-4
 only 99.18%, so 2e-4 was slightly low and a 4e-4 run of the chosen schedule is worth one try.
 
-Running or queued (p5.4xlarge tried first on every launch; none has had capacity):
-- `tok-11` (since 10:58): the 11-level tokenizer, decay 0.99, 30,000 steps. 99.71% at step
-  3,000 and 99.81% at 6,000, already above the 99.48% the same schedule reached with decay 0.95.
-- `tok-9` (waiting for a GPU): the 9-level tokenizer, same recipe, at the owner's request.
+Added at 14:25 Central: `tok-11` finished (exit 0, instance terminated). The 11-level tokenizer
+ends at 99.90% exact tokens with 91% of whole 512-token sequences exact, the best of the search
+and 0.05 points from the paper's 99.95%. It is at `runs/tok-11/tokenizer-11lv/tokenizer.pt`.
+
+Running (p5.4xlarge tried first on every launch; none has had capacity):
+- `tok-9` (since 12:45): the 9-level tokenizer, same recipe. 99.88% at step 24,000 with 90% of
+  sequences exact, so it is within 0.02 to 0.03 points of 11 levels for about 20% less time per
+  answer. The owner leans towards 9 for speed.
 
 Spend so far is roughly $20 to $25 of L40S time (about 11 instance hours at about $1.90 to $2.24
 per hour, prices from memory); the cloud key cannot read billing, so check the console for the real figure.
