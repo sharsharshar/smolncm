@@ -170,10 +170,21 @@ Running (p5.4xlarge tried first on every launch; none has had capacity):
   0.02 points below 11 levels for about 20% less time per answer. This is the tokenizer the
   generator will use: `runs/tok-9/tokenizer-9lv/tokenizer.pt`.
 
-Queued at 14:40 Central for the accuracy-versus-levels curve on the final recipe (decay 0.99,
-30,000 steps, `1,2,8` then N 32s): `tok-curve-a` runs 8 and 6 levels after a compiled speed
-benchmark (`benchmark_speed.py --compile`, both models compiled, AR with a static cache);
-`tok-curve-b` runs 7 and 5 levels once `tok-9` frees its GPU.
+Queued at 14:45 Central (two L40S slots; each launch tries p5.4xlarge first):
+- `gen-small`: the small generator on the 9-level tokenizer, the check before any full run.
+  Builds 150M tokens of pretraining data into `data/generator/pretrain-150m` in S3, pretrains an
+  8-layer generator (width 576, the full model has 30 layers) for 6,000 steps at 16,384 tokens
+  per batch, fine-tunes 1,500 steps on the SFT data, then writes 20 sampled answers next to AR's
+  in `runs/gen-small/samples/sft_val.md`. Eight layers because nine levels cost 203 positions
+  per 32-token region against 43 before, so a 30-layer model would see too few tokens in hours.
+- `tok-curve-a`: compiled speed benchmark (`benchmark_speed.py --compile`, both models compiled,
+  AR with a static cache), then 8- and 6-level tokenizers on the final recipe (decay 0.99,
+  30,000 steps) for the accuracy-versus-levels curve.
+- `tok-curve-b` (waits for a free slot after those): 7- and 5-level tokenizers, same recipe.
+
+Worth knowing when reading the old run: its NCM pretraining stopped early at step 6,970 of its
+schedule, about 0.46B tokens and nowhere near the planned 10B, with 43% accuracy at the finest
+level. Part of the "generator cannot fill in fine levels" finding may be undertraining.
 
 Spend so far is roughly $20 to $25 of L40S time (about 11 instance hours at about $1.90 to $2.24
 per hour, prices from memory); the cloud key cannot read billing, so check the console for the real figure.
