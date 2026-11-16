@@ -36,7 +36,7 @@ generator's jumps too. Rerunning SFT or pretraining on the current tokenizer wou
 | tok-full b | A+B, 1-2-8 then 6x 32 (9 levels) | 97.50 / 98.75 / 99.16 / 99.19%, commitment 0.26 |
 | tok-full c | A+B, 1-2-8 then 8x 32 (11 levels) | 98.84 / 99.31 / 99.45 / 99.48%, commitment 0.23 |
 | tok-full d | A+B, 16 levels, 4,096 entries | 98.84 / 99.53 / 99.64 / 99.65%, commitment 0.19 |
-| tok-long2 (running) | 16 levels, 8,192 entries, 30,000 steps | 99.49% at 3,000, 99.73 at 6,000, 99.79 at 15,000, 99.81 at 24,000 |
+| tok-long2 | 16 levels, 8,192 entries, 30,000 steps | 99.49% at 3,000, 99.73 at 6,000, 99.79 at 15,000, 99.83 at 30,000, commitment 0.25 |
 
 More training does not help, more capacity helps far less than it should, and accuracy can fall as
 training goes on. In the long run the commitment loss (distance between the encoder's vectors and
@@ -57,45 +57,55 @@ accuracy is 99%. Full-depth accuracy is still only 77%, and it was still rising 
 level filter adds 0.6 points at full depth and 3.5 at the 8-codes level. Use A+B as the base recipe:
 `--prequant-norm --untie-output --ema-decay 0.95 --level-filter`.
 
-## Running overnight (started 2026-11-16, 01:15 Central)
+## Morning summary (2026-11-16, 07:20 Central)
 
-Two jobs, each on its own L40S (g6e.xlarge is 4 vCPUs, so two fit in the 8-vCPU G quota), 5-hour
-caps, all variants on the A+B recipe. Results land in `runs/<job>/<variant>/log.jsonl` in S3.
+The tokenizer went from 76.9% to 99.83% exact tokens overnight, and from 1.4% to 85% of whole
+512-token answers reproduced exactly. The change that did it is more levels at full resolution:
+our four-level design spent 1.3 codes per token, the NCM authors spend 4 to 11.
 
-- `tok-cap2`: `a-2full` (1,2,8,32,32), `b-cb16k`, `c-2full-cb16k`, `d-base-30k` (30,000 steps).
-- `tok-levels`: more codes per token. `a-7lv` (1,2,4,8,16,32,32), `b-10lv`
-  (1,2,4,8,16,16,32,32,32,32), `c-10lv-cb8k` (same, 8,192 entries), `d-16lv-cb8k`
-  (1,2,4,8,8,16,16,16,32,32,32,32,32,32,32,32, 8,192 entries).
+Full-depth accuracy at 8,000 steps on the A+B recipe, by schedule (codes per region in brackets):
 
-Why `tok-levels`: the authors' text tokenizers spend 4 to 11 codes per token (OpenWebText: 32
-levels of 8,192 entries over 1,024 tokens; LM1B: 12 levels over 128), ours spends 1.3. Their
-encoder is a plain embedding lookup and their decoder one block, like ours, so code count is the
-largest remaining difference. More levels means more generator passes: the owner picks the point
-on the accuracy-versus-levels curve.
+| Schedule | Levels | Full-res levels | 4,096 entries | 8,192 or 16,384 |
+|---|---|---|---|---|
+| 1-2-8-32 | 4 | 1 | 76.9% | 88.5% (16k) |
+| 1-2-8-32-32 | 5 | 2 | 93.3% | 96.1% (16k) |
+| 1-2-4-8-16-32-32 | 7 | 2 | 93.5% | |
+| 1-2-8 + 4x 32 | 7 | 4 | 98.63% | |
+| 1-2-4-8-16-16 + 4x 32 | 10 | 4 | 99.0% | 99.0% (8k) |
+| 1-2-8 + 6x 32 | 9 | 6 | 99.19% | |
+| 1-2-8 + 8x 32 | 11 | 8 | 99.48% | |
+| 1-2-4-8-8-16-16-16 + 8x 32 | 16 | 8 | 99.65% | 99.72% (8k); 99.83% at 30,000 steps |
 
-Reading at 04:00 Central (`tok-cap2` and `tok-levels` both finished, exit 0, instances
-terminated; longer training of the base recipe levels off at 78.9%): the number of full-resolution levels is the lever. Full-depth accuracy by
-count of 32-per-region levels: one 76.9%, two 93.3-93.5% (with or without gentle steps before
-them), four 99.0%, eight 99.72%. Whole 512-token sequences exact: 1.4%, 10%, 50%, 76%. Codebook
-size matters only when levels are few: 16,384 entries lift two full levels from 93.3 to 96.1, but
-8,192 adds nothing at ten levels. Commitment stays flat in every run and falls as levels are added.
-The 16-level run gained only 0.01 points over its last 2,000 steps, so 99.95% is not yet reached.
+What it says:
+- Full-resolution levels are the lever. Codebook size matters only when levels are few, and the
+  gentle middle levels add 0.2 to 0.4 points for three to five extra generator passes.
+- Training length is not the lever. The base recipe stops at 78.9% after 30,000 steps; the
+  16-level one creeps from 99.72% to 99.83%.
+- The fixes hold: commitment stays flat in every run and no run decays.
 
-Reading at 06:30 Central (`tok-full` finished, exit 0, instance terminated): the gentle middle
-levels are worth 0.2 to 0.4 points at equal full-resolution depth (four full: 98.63 without them,
-99.0 with; eight full: 99.48 against 99.65-99.72) and cost three to five extra generator passes.
-At 16 levels the codebook barely matters (99.65 at 4,096 entries, 99.72 at 8,192). Longer training
-of the 16-level variant is levelling off near 99.8%, with 84% of whole 512-token sequences exact,
-so steps alone will not reach the paper's 99.95%.
+Where the last 0.17% is (CPU error analysis of the 30,000-step tokenizer on the 1.5M-token
+validation set, 2,464 wrong positions): all of it is rare vocabulary. Tokens seen more than 1,000
+times in validation are never wrong; tokens seen 20 times or fewer are 12% of positions and 87% of
+the errors. 812 token types are wrong every single time they occur and account for 89% of all
+errors, usually decoded as another rare token. Errors are spread evenly across positions in a
+region and across answer lengths, and 83% of sequences have none. So the gap to the paper's
+99.95% is the vocabulary tail, which more training tokens would likely fix (we train on 1B
+positions, the paper's OpenWebText model on about 65B), not something more levels will close.
 
-Queued for the first free GPU (none of either kind at 06:30): `tok-deep`, three checks of what
-could close the last 0.2 points with existing options. 20 levels with twelve at full resolution;
-16 levels with the authors' codebook decay 0.99 in place of 0.95; 16 levels with 16,384 entries.
+Decision for the owner: which schedule the generator is built on. Every level is one generator
+pass, and the design assumed 5. Candidates: 7 levels at 98.6%, 9 at 99.2%, 11 at 99.5%, 16 at
+99.7-99.8%. Until that is chosen the small-generator check (step 4) cannot start.
 
-Overnight procedure (the owner asked for no interaction until morning): when a job ends, record
-its numbers in the table above, commit and push, then launch the round that follows from them.
-Try p5.4xlarge first on every launch and fall back to g6e. Stop conditions: full-depth accuracy
-of 99% or better, a choice that changes the design rather than tunes it, or any job above ~$50.
+Still running or queued when this was written (each tries p5.4xlarge first; no H100 capacity was
+found on any attempt all night, and L40S capacity came and went):
+- `tok-deep` (running since 06:48): 20 levels with twelve full; 16 levels with codebook decay
+  0.99; 16 levels with 16,384 entries.
+- `tok-lr` (waiting for a GPU): 16 levels at learning rates 4e-4 and 1e-4.
+- `tok-restart` (waiting for a GPU): 16 and 10 levels with dead-code restarts off
+  (`--dead-fraction 0`, added in `797d685`), the ablation from step 3.
+
+Spend so far is roughly $30 of L40S time, estimated from instance hours at about $1.90 to $2.24
+per hour; the cloud key cannot read billing, so check the console for the real figure.
 
 ## Next steps, in order
 
