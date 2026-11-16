@@ -32,6 +32,11 @@ generator's jumps too. Rerunning SFT or pretraining on the current tokenizer wou
 | tok-levels d | A+B, 16 levels (1-2-4-8-8-16-16-16 then 8x 32), 8,192 entries | 99.16 / 99.61 / 99.71 / 99.72%, commitment 0.21 |
 | tok-cap2 c | A+B, 1-2-8-32-32, 16,384 entries | 95.7 / 96.2 / 96.3 / 96.1%, commitment 0.36 |
 | tok-cap2 d | A+B unchanged, 30,000 steps | 77.6% at 8,000, 78.8% at 20,000, 78.9% at 30,000 (flat from 22,000), commitment 0.58 |
+| tok-full a | A+B, 1-2-8 then 4x 32 (7 levels) | 95.26 / 97.79 / 98.45 / 98.63%, commitment 0.31 |
+| tok-full b | A+B, 1-2-8 then 6x 32 (9 levels) | 97.50 / 98.75 / 99.16 / 99.19%, commitment 0.26 |
+| tok-full c | A+B, 1-2-8 then 8x 32 (11 levels) | 98.84 / 99.31 / 99.45 / 99.48%, commitment 0.23 |
+| tok-full d | A+B, 16 levels, 4,096 entries | 98.84 / 99.53 / 99.64 / 99.65%, commitment 0.19 |
+| tok-long2 (running) | 16 levels, 8,192 entries, 30,000 steps | 99.49% at 3,000, 99.73 at 6,000, 99.79 at 15,000, 99.81 at 24,000 |
 
 More training does not help, more capacity helps far less than it should, and accuracy can fall as
 training goes on. In the long run the commitment loss (distance between the encoder's vectors and
@@ -76,12 +81,16 @@ size matters only when levels are few: 16,384 entries lift two full levels from 
 8,192 adds nothing at ten levels. Commitment stays flat in every run and falls as levels are added.
 The 16-level run gained only 0.01 points over its last 2,000 steps, so 99.95% is not yet reached.
 
-Running since 03:45 and 03:57 Central, one L40S each (p5.4xlarge tried first, none available):
-- `tok-long2`: the 16-level variant for 30,000 steps, to see whether training length closes the
-  gap from 99.72% to the paper's 99.95%.
-- `tok-full`: do the gentle middle levels matter, or only the full-resolution ones? 1-2-8 followed
-  by four, six and eight 32s, 4,096 entries, plus the 16-level schedule with 4,096 entries. Fewer
-  levels for the same accuracy means fewer generator passes.
+Reading at 06:30 Central (`tok-full` finished, exit 0, instance terminated): the gentle middle
+levels are worth 0.2 to 0.4 points at equal full-resolution depth (four full: 98.63 without them,
+99.0 with; eight full: 99.48 against 99.65-99.72) and cost three to five extra generator passes.
+At 16 levels the codebook barely matters (99.65 at 4,096 entries, 99.72 at 8,192). Longer training
+of the 16-level variant is levelling off near 99.8%, with 84% of whole 512-token sequences exact,
+so steps alone will not reach the paper's 99.95%.
+
+Queued for the first free GPU (none of either kind at 06:30): `tok-deep`, three checks of what
+could close the last 0.2 points with existing options. 20 levels with twelve at full resolution;
+16 levels with the authors' codebook decay 0.99 in place of 0.95; 16 levels with 16,384 entries.
 
 Overnight procedure (the owner asked for no interaction until morning): when a job ends, record
 its numbers in the table above, commit and push, then launch the round that follows from them.
