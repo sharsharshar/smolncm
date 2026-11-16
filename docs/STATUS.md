@@ -42,6 +42,9 @@ generator's jumps too. Rerunning SFT or pretraining on the current tokenizer wou
 | tok-deep c | A+B, 16 levels, 16,384 entries | 99.55 / 99.74 / 99.78 / 99.76%, commitment 0.21 |
 | tok-restart a | A+B, 16 levels, 4,096 entries, restarts off | 98.92 / 99.51 / 99.59 / 99.58%, commitment 0.25 |
 | tok-restart b | A+B, 10 levels, 4,096 entries, restarts off | 95.98 / 98.45 / 98.98 / 99.06%, commitment 0.34 |
+| tok-lr c | A+B, 20 levels, 4,096 entries, decay 0.99 | 99.71 / 99.85 / 99.88 / 99.88%, commitment 0.20 |
+| tok-lr a | A+B, 16 levels, 4,096 entries, lr 4e-4 | 99.54 / 99.74 / 99.76 / 99.77%, commitment 0.25 |
+| tok-lr b | A+B, 16 levels, 4,096 entries, lr 1e-4 | 97.02 / 98.80 / 99.12 / 99.18%, commitment 0.25 |
 
 More training does not help, more capacity helps far less than it should, and accuracy can fall as
 training goes on. In the long run the commitment loss (distance between the encoder's vectors and
@@ -150,12 +153,15 @@ make no clear difference to reconstruction: 99.58% without against 99.65% with a
 is no seed option, so every number here is one run). Whether restarts hurt generation, as the
 NCM author reports, needs a generator and is untested.
 
-Running (p5.4xlarge was tried first on every launch all night and morning; none had capacity):
-- `tok-lr` (since 10:06): 20 levels with decay 0.99 (the two gains combined), and 16 levels at
-  learning rates 4e-4 and 1e-4.
+Added at 12:25 Central: `tok-lr` finished (exit 0, instance terminated). Decay 0.99 and depth
+stack: 20 levels with 0.99 reach 99.88%, the best so far (89% of whole sequences exact). Learning
+rate matters in one direction: 4e-4 gives 99.77% at 16 levels against 99.65% at 2e-4, and 1e-4
+only 99.18%, so 2e-4 was slightly low and a 4e-4 run of the chosen schedule is worth one try.
 
-Nothing further is queued. The existing options are exhausted for reconstruction; the next
-experiment is the small generator, which waits on the schedule choice above.
+Running or queued (p5.4xlarge tried first on every launch; none has had capacity):
+- `tok-11` (since 10:58): the 11-level tokenizer, decay 0.99, 30,000 steps. 99.71% at step
+  3,000 and 99.81% at 6,000, already above the 99.48% the same schedule reached with decay 0.95.
+- `tok-9` (waiting for a GPU): the 9-level tokenizer, same recipe, at the owner's request.
 
 Spend so far is roughly $20 to $25 of L40S time (about 11 instance hours at about $1.90 to $2.24
 per hour, prices from memory); the cloud key cannot read billing, so check the console for the real figure.
