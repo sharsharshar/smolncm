@@ -22,6 +22,8 @@ generator's jumps too. Rerunning SFT or pretraining on the current tokenizer wou
 | v1 | schedule 1-2-4-8-16-32 | 73.9% |
 | v2 | schedule 1-2-4-8-16-32-32 | 80.7% |
 | v3 | 16,384-entry codebooks | 84.0% at step 2,000, falling to 80.2% at 8,000 |
+| tok-fix A | norm + untied output + EMA decay 0.95 | 74.0% at 2,000, rising to 76.3% at 8,000 |
+| tok-fix A+B | A plus the level filter | 74.8% at 2,000, rising to 76.9% at 8,000 |
 
 More training does not help, more capacity helps far less than it should, and accuracy can fall as
 training goes on. In the long run the commitment loss (distance between the encoder's vectors and
@@ -36,13 +38,22 @@ Commit `0f0e517` adds these as tokenizer options, off by default so old checkpoi
 `--prequant-norm`, `--untie-output`, `--level-filter` (kept inside each 32-token region so regions
 stay independent, which BLANK trimming needs) and `--ema-decay`.
 
+The fixes (job `tok-fix`, 2026-11-16) cured the drift but not the ceiling: the commitment loss
+stays flat near 0.6, accuracy keeps rising instead of stalling or falling, and end-of-answer
+accuracy is 99%. Full-depth accuracy is still only 77%, and it was still rising at step 8,000. The
+level filter adds 0.6 points at full depth and 3.5 at the 8-codes level. Use A+B as the base recipe:
+`--prequant-norm --untie-output --ema-decay 0.95 --level-filter`.
+
 ## Next steps, in order
 
-1. Job `tok-fix` (launched 2026-11-16, results in `runs/tok-fix/` in S3): fix A = norm + untied
-   output + EMA decay 0.95; fix A+B = A plus the level filter. Read each variant's `log.jsonl`:
-   does full-depth accuracy keep rising past 75%, and does the commitment loss stay flat?
-2. If the fixes work, combine them with more capacity (v2's second full-resolution level, or
-   bigger codebooks) and a gentler schedule, aiming for well above 95% exact tokens.
+1. Capacity on the stable recipe (job name `tok-cap2`): A+B with (a) a second full-resolution
+   level, `--schedule 1,2,8,32,32`; (b) 16,384-entry codebooks, `--codebook-size 16384`; (c) both;
+   and (d) A+B alone for 30,000 steps to see where longer training levels off now. On the unstable
+   recipe (a) gave +5 points and (b) +9 before falling back.
+2. Take the best combination to a gentler schedule, aiming for well above 95% exact tokens. If
+   capacity still buys little, compare the remaining differences from the authors' tokenizer:
+   linear-interpolation upsampling, learned level-1 down/up sampling, commitment loss averaged
+   over levels (see `models/quant.py` in github.com/HazyResearch/ncm).
 3. Ablate dead-code restarts: an NCM author reports they help reconstruction but hurt generation.
 4. Only then retrain a small generator on the new tokenizer and check generated text with
    `scripts/sample_answers.py` before any full pretraining run.
@@ -55,7 +66,11 @@ stay independent, which BLANK trimming needs) and `--ema-decay`.
   depends on regions being independent.)
 - LLM judge for the benchmark, ROUGE-L only, or both? (`scripts/benchmark.py` writes
   `answers.jsonl` so a judge can be added later without regenerating.)
-- The H100 quota is 64 vCPUs: up to four single-H100 p5.4xlarge, not the 8-GPU machine.
+- GPU availability (2026-11-16): the P quota is 64 vCPUs, but single-H100 p5.4xlarge has no
+  capacity on demand or Spot (Spot placement score 1 of 10 everywhere). One L40S (g6e) is usually
+  found after trying zones; A10G (g5.2xlarge, 24 GB, untested with our batches) scores 9. The
+  8x A100 p4d.24xlarge scores 9 but needs 96 P vCPUs; requests for 96 on demand and 64 Spot are
+  open. For now plan jobs for one L40S at a time.
 
 ## Literature (checked 2026-11-16)
 
