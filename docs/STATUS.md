@@ -101,8 +101,9 @@ region and across answer lengths, and 83% of sequences have none. So the gap to 
 99.95% is the vocabulary tail, which more training tokens would likely fix (we train on 1B
 positions, the paper's OpenWebText model on about 65B), not something more levels will close.
 
-Decided by the owner (2026-11-16): the generator is built on 11 levels, `1,2,8` then eight 32s,
-with codebook decay 0.99, and NCM must still be faster than AR. Code corruption slides evenly from
+Decided by the owner (2026-11-16): the generator is built on 9 levels, `1,2,8` then six 32s
+(first choice was 11; changed to 9 after the speed numbers), with codebook decay 0.99, and NCM
+must still be faster than AR. Both decoders are to be optimized before the speedup is quoted. Code corruption slides evenly from
 65% to 35% across the ten input levels; sampling temperature is 1.0 / 0.8 / 0.5 for the three
 coarse levels and 0 for the eight full-resolution ones (`default_corruption`,
 `default_temperatures`). DESIGN.md still describes the 4-level design and needs the owner's words.
@@ -167,6 +168,11 @@ Running (p5.4xlarge tried first on every launch; none has had capacity):
 - `tok-9` (since 12:45): the 9-level tokenizer, same recipe. 99.88% at step 24,000 with 90% of
   sequences exact, so it is within 0.02 to 0.03 points of 11 levels for about 20% less time per
   answer. The owner leans towards 9 for speed.
+
+Queued at 14:40 Central for the accuracy-versus-levels curve on the final recipe (decay 0.99,
+30,000 steps, `1,2,8` then N 32s): `tok-curve-a` runs 8 and 6 levels after a compiled speed
+benchmark (`benchmark_speed.py --compile`, both models compiled, AR with a static cache);
+`tok-curve-b` runs 7 and 5 levels once `tok-9` frees its GPU.
 
 Spend so far is roughly $20 to $25 of L40S time (about 11 instance hours at about $1.90 to $2.24
 per hour, prices from memory); the cloud key cannot read billing, so check the console for the real figure.
