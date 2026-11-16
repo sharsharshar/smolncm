@@ -40,6 +40,8 @@ generator's jumps too. Rerunning SFT or pretraining on the current tokenizer wou
 | tok-deep a | A+B, 20 levels (twelve 32s), 4,096 entries | 99.56 / 99.78 / 99.84 / 99.83%, commitment 0.20 |
 | tok-deep b | A+B, 16 levels, 4,096 entries, codebook decay 0.99 | 99.28 / 99.70 / 99.77 / 99.78%, commitment 0.28 |
 | tok-deep c | A+B, 16 levels, 16,384 entries | 99.55 / 99.74 / 99.78 / 99.76%, commitment 0.21 |
+| tok-restart a | A+B, 16 levels, 4,096 entries, restarts off | 98.92 / 99.51 / 99.59 / 99.58%, commitment 0.25 |
+| tok-restart b | A+B, 10 levels, 4,096 entries, restarts off | 95.98 / 98.45 / 98.98 / 99.06%, commitment 0.34 |
 
 More training does not help, more capacity helps far less than it should, and accuracy can fall as
 training goes on. In the long run the commitment loss (distance between the encoder's vectors and
@@ -106,13 +108,18 @@ sixteen levels (99.78 against 99.65 with 0.95) at no cost in generator passes, w
 codebook in use (82% of fine-level entries against about 55%). A 16,384-entry codebook is worth
 about the same (99.76) but uses only 44% of its entries.
 
-Running or queued (each tries p5.4xlarge first; no H100 capacity was found on any attempt, and
-L40S capacity came and went):
-- `tok-restart` (running since 09:20): 16 and 10 levels with dead-code restarts off
-  (`--dead-fraction 0`, added in `797d685`), the ablation from step 3. First variant done: 99.58%
-  at 16 levels against 99.65% with restarts, so restarts help reconstruction a little.
-- `tok-lr` (waiting for a GPU): 20 levels with decay 0.99 (the two gains combined), and 16 levels
-  at learning rates 4e-4 and 1e-4.
+Added at 11:25 Central: `tok-restart` finished (exit 0, instance terminated). Dead-code restarts
+make no clear difference to reconstruction: 99.58% without against 99.65% with at 16 levels, and
+99.06% without against 99.0% with at 10. Both gaps are within what a single run can show (there
+is no seed option, so every number here is one run). Whether restarts hurt generation, as the
+NCM author reports, needs a generator and is untested.
+
+Running (p5.4xlarge was tried first on every launch all night and morning; none had capacity):
+- `tok-lr` (since 10:06): 20 levels with decay 0.99 (the two gains combined), and 16 levels at
+  learning rates 4e-4 and 1e-4.
+
+Nothing further is queued. The existing options are exhausted for reconstruction; the next
+experiment is the small generator, which waits on the schedule choice above.
 
 Spend so far is roughly $20 to $25 of L40S time (about 11 instance hours at about $1.90 to $2.24
 per hour, prices from memory); the cloud key cannot read billing, so check the console for the real figure.
