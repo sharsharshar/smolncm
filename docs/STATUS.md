@@ -27,7 +27,10 @@ generator's jumps too. Rerunning SFT or pretraining on the current tokenizer wou
 | tok-cap2 a | A+B, schedule 1-2-8-32-32 | 88.9 / 92.2 / 93.1 / 93.3% at 2k/4k/6k/8k, commitment 0.42 |
 | tok-cap2 b | A+B, 16,384-entry codebooks | 87.7 / 88.2 / 88.5 / 88.5%, commitment 0.50 |
 | tok-levels c | A+B, 1-2-4-8-16-16-32-32-32-32, 8,192 entries | 96.7 / 98.2 / 98.8 / 99.0%, commitment 0.31 |
-| tok-levels b | same schedule, 4,096 entries | 95.5 / 98.2 / 98.9% at 2k/4k/6k (8k pending) |
+| tok-levels b | same schedule, 4,096 entries | 95.5 / 98.2 / 98.9 / 99.0%, commitment 0.33 |
+| tok-levels a | A+B, 1-2-4-8-16-32-32 | 89.3 / 92.4 / 93.2 / 93.5%, commitment 0.44 |
+| tok-levels d | A+B, 16 levels (1-2-4-8-8-16-16-16 then 8x 32), 8,192 entries | 99.16 / 99.61 / 99.71 / 99.72%, commitment 0.21 |
+| tok-cap2 c | A+B, 1-2-8-32-32, 16,384 entries | 95.7 / 96.2 / 96.3 / 96.1%, commitment 0.36 |
 
 More training does not help, more capacity helps far less than it should, and accuracy can fall as
 training goes on. In the long run the commitment loss (distance between the encoder's vectors and
@@ -64,13 +67,20 @@ encoder is a plain embedding lookup and their decoder one block, like ours, so c
 largest remaining difference. More levels means more generator passes: the owner picks the point
 on the accuracy-versus-levels curve.
 
-Interim reading (02:20 Central, both jobs still running): codes per token is the lever. On the
-stable recipe capacity no longer decays: every variant keeps rising and commitment stays flat.
-Ten levels reach 99.0% of tokens and 48% of whole 512-token sequences exact (A+B: 76.9% and 1.4%).
-Doubling the codebook at ten levels adds almost nothing at step 6,000 (98.8 vs 98.9), so levels
-matter more than entries. Still to come: tok-cap2 c and d, tok-levels a and d (16 levels).
-Follow-up queued for the next free GPU: `tok-long2`, the ten-level 8,192-entry variant for 30,000
-steps, since it was still rising at 8,000. No p5.4xlarge capacity at 02:21.
+Reading at 03:40 Central (`tok-levels` finished, exit 0; `tok-cap2` d still running, 78.8% at
+step 20,000 of 30,000): the number of full-resolution levels is the lever. Full-depth accuracy by
+count of 32-per-region levels: one 76.9%, two 93.3-93.5% (with or without gentle steps before
+them), four 99.0%, eight 99.72%. Whole 512-token sequences exact: 1.4%, 10%, 50%, 76%. Codebook
+size matters only when levels are few: 16,384 entries lift two full levels from 93.3 to 96.1, but
+8,192 adds nothing at ten levels. Commitment stays flat in every run and falls as levels are added.
+The 16-level run gained only 0.01 points over its last 2,000 steps, so 99.95% is not yet reached.
+
+Next, on the first free GPU (p5.4xlarge tried first each time, none available so far):
+- `tok-long2`: the 16-level variant for 30,000 steps, to see whether training length closes the
+  gap from 99.72% to the paper's 99.95%.
+- `tok-full`: do the gentle middle levels matter, or only the full-resolution ones? 1-2-8 followed
+  by four, six and eight 32s, 4,096 entries, plus the 16-level schedule with 4,096 entries. Fewer
+  levels for the same accuracy means fewer generator passes.
 
 Overnight procedure (the owner asked for no interaction until morning): when a job ends, record
 its numbers in the table above, commit and push, then launch the round that follows from them.
