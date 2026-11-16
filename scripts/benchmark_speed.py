@@ -1,0 +1,145 @@
+"""Time answer generation for NCM at several tokenizer schedules against the AR baseline.
+
+    uv run python scripts/benchmark_speed.py --device cuda --out runs/speed/latest
+
+Weights are random: latency depends on shapes, not on what the models learned, so this answers
+"how many levels can NCM afford before it stops being faster than AR" without training anything.
+Both models write answers of the same fixed length (level 0, MORE, BLANK and end-of-answer are
+switched off). NCM time covers the question pass, one pass per level and the tokenizer's decoder;
+AR time covers greedy decoding with its key/value cache. Quality is not measured here.
+"""
+
+import argparse
+import json
+import sys
+import time
+from dataclasses import replace
+from pathlib import Path
+
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from smolncm.ar.model import ar_config, build_ar  # noqa: E402
+from smolncm.generator.config import GeneratorConfig  # noqa: E402
+from smolncm.generator.model import LevelBlock, NCMGenerator  # noqa: E402
+from smolncm.tokenizer import NCMTokenizer, TokenizerConfig  # noqa: E402
+from smolncm.tokenizer.multiscale import shrink  # noqa: E402
+
+
+def _sync(device: str) -> None:
+    if device.startswith("cuda"):
+        torch.cuda.synchronize()
+
+
+def _timed(fn, device: str, repeats: int, warmup: int) -> float:
+    """Median seconds of fn() over `repeats` runs, after `warmup` untimed ones."""
+    for _ in range(warmup):
+        fn()
+    times = []
+    for _ in range(repeats):
+        _sync(device)
+        start = time.perf_counter()
+        fn()
+        _sync(device)
+        times.append(time.perf_counter() - start)
+    return sorted(times)[len(times) // 2]
+
+
+def build_ncm(schedule: tuple[int, ...], layers: int | None, device: str):
+    tokenizer_config = replace(TokenizerConfig(), schedule=schedule, codebook_sizes=(4096,) * len(schedule),
+                               prequant_norm=True, tie_output=False, level_filter=True)
+    tokenizer = NCMTokenizer(tokenizer_config).to(device).eval()
+    # Corruption only acts in training; any valid rates do for timing.
+    config = GeneratorConfig(schedule=schedule, codebook_sizes=(4096,) * len(schedule),
+                             corruption=(0.5,) * (len(schedule) - 1), **({"layers": layers} if layers else {}))
+    return NCMGenerator(config).to(device).eval(), tokenizer
+
+
+@torch.no_grad()
+def ncm_answers(model: NCMGenerator, tokenizer: NCMTokenizer, prompt: torch.Tensor, regions: int) -> int:
+    """A batch of fixed-size answers: the same passes generate() makes, picking greedily."""
+    config = model.config
+    batch = prompt.shape[0]
+    prompt_len = torch.full((batch,), prompt.shape[1], device=prompt.device)
+    cache = model.encode_prompt(prompt, prompt_len)
+    ids = []
+    for level in range(config.num_levels):
+        if level == 0:
+            canvas = torch.zeros(batch, regions * config.schedule[0], config.canvas_dim, device=prompt.device)
+        else:
+            canvas = shrink(tokenizer.quantizer.canvas_from_ids(ids), config.group_sizes[level])
+        valid = torch.ones(canvas.shape[:2], dtype=torch.bool, device=prompt.device)
+        logits = model(None, None, [LevelBlock(level, canvas, valid)], False, cache=cache).level_logits[0]
+        ids.append(logits[..., : config.codebook_sizes[level]].argmax(dim=-1))
+    tokenizer.decode(ids).argmax(dim=-1)
+    return config.num_levels
+
+
+@torch.no_grad()
+def ar_answers(model, prompt: torch.Tensor, tokens: int) -> None:
+    model.generate(prompt, max_new_tokens=tokens, min_new_tokens=tokens, do_sample=False, eos_token_id=None,
+                   pad_token_id=0)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--schedules", nargs="+", default=[
+        "1,2,8,32", "1,2,8,32,32,32,32", "1,2,8,32,32,32,32,32,32", "1,2,8,32,32,32,32,32,32,32,32",
+        "1,2,4,8,8,16,16,16,32,32,32,32,32,32,32,32"])
+    parser.add_argument("--regions", type=int, nargs="+", default=[2, 8, 16], help="answer lengths, in 32-token regions")
+    parser.add_argument("--batches", type=int, nargs="+", default=[1, 8, 32])
+    parser.add_argument("--prompt", type=int, default=60, help="question tokens (the SFT median is 59)")
+    parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--warmup", type=int, default=2)
+    parser.add_argument("--layers", type=int, default=None, help="override depth of both models, for quick local runs")
+    parser.add_argument("--bf16", action="store_true", help="run both models under bf16 autocast")
+    parser.add_argument("--out", type=Path, default=Path("runs/speed/latest"))
+    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    args = parser.parse_args()
+
+    device = args.device
+    autocast = torch.autocast(device_type=device.split(":")[0], dtype=torch.bfloat16, enabled=args.bf16)
+    generator = torch.Generator().manual_seed(0)
+    rows = []
+    ar = build_ar(ar_config(**({"num_hidden_layers": args.layers} if args.layers else {}))).to(device).eval()
+    for batch in args.batches:
+        prompt = torch.randint(1, 49_152, (batch, args.prompt), generator=generator).to(device)
+        for regions in args.regions:
+            tokens = regions * 32
+            with autocast:
+                seconds = _timed(lambda: ar_answers(ar, prompt, tokens), device, args.repeats, args.warmup)
+            rows.append({"model": "ar", "batch": batch, "tokens": tokens, "passes": tokens, "seconds": seconds})
+            print(json.dumps(rows[-1]), flush=True)
+    del ar
+    for text in args.schedules:
+        schedule = tuple(int(n) for n in text.split(","))
+        model, tokenizer = build_ncm(schedule, args.layers, device)
+        for batch in args.batches:
+            prompt = torch.randint(1, 49_152, (batch, args.prompt), generator=generator).to(device)
+            for regions in args.regions:
+                with autocast:
+                    seconds = _timed(lambda: ncm_answers(model, tokenizer, prompt, regions), device, args.repeats, args.warmup)
+                rows.append({"model": "ncm", "schedule": text, "levels": len(schedule), "batch": batch,
+                             "tokens": regions * 32, "passes": len(schedule) + 1, "seconds": seconds,
+                             "positions": regions * sum(schedule)})
+                print(json.dumps(rows[-1]), flush=True)
+        del model, tokenizer
+
+    ar_time = {(r["batch"], r["tokens"]): r["seconds"] for r in rows if r["model"] == "ar"}
+    for row in rows:
+        if row["model"] == "ncm":
+            row["speedup_vs_ar"] = ar_time[(row["batch"], row["tokens"])] / row["seconds"]
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / ("speed_bf16.json" if args.bf16 else "speed.json")).write_text(json.dumps(
+        {"device": torch.cuda.get_device_name(0) if device.startswith("cuda") else "cpu", "bf16": args.bf16,
+         "prompt_tokens": args.prompt, "rows": rows}, indent=1))
+    print(f"{'schedule':<44}{'batch':>6}{'tokens':>7}{'NCM s':>9}{'AR s':>9}{'AR/NCM':>8}")
+    for row in rows:
+        if row["model"] == "ncm":
+            print(f"{row['schedule']:<44}{row['batch']:>6}{row['tokens']:>7}{row['seconds']:>9.3f}"
+                  f"{ar_time[(row['batch'], row['tokens'])]:>9.3f}{row['speedup_vs_ar']:>8.1f}")
+
+
+if __name__ == "__main__":
+    main()
