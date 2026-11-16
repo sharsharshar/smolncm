@@ -2,7 +2,7 @@
 levels 2..K refine, and the tokenizer's decoder writes the words."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import torch
 from torch import Tensor
@@ -18,7 +18,7 @@ class GenerationSettings:
     regions_override: int | None = None  # skip level 0; max_regions reproduces fixed-L NCM
     more_growth: int = 2  # regions added each time MORE fires
     max_more: int = 3
-    temperatures: tuple[float, ...] = (1.0, 0.8, 0.5, 0.0)  # sample the plan, pick the words
+    temperatures: tuple[float, ...] | None = None  # one per level; None means default_temperatures
     seed: int | None = None
     use_cache: bool = True  # compute the question once and reuse it at every level
 
@@ -37,8 +37,10 @@ def generate(
     model: NCMGenerator, tokenizer: NCMTokenizer, prompt_ids: Sequence[int], settings: GenerationSettings
 ) -> Generation:
     config = model.config
-    if len(settings.temperatures) != config.num_levels:
+    temperatures = settings.temperatures or default_temperatures(config.num_levels)
+    if len(temperatures) != config.num_levels:
         raise ValueError(f"need one temperature per level ({config.num_levels})")
+    settings = replace(settings, temperatures=temperatures)
     device = tokenizer.embedding.weight.device
     rng = torch.Generator(device=device).manual_seed(settings.seed) if settings.seed is not None else None
     prompt = torch.tensor([list(prompt_ids)], dtype=torch.long, device=device)
@@ -75,6 +77,14 @@ def generate(
     tokens = tokenizer.decode(ids).argmax(dim=-1)[0].tolist()
     end = tokens.index(config.pad_id) if config.pad_id in tokens else len(tokens)
     return Generation(tokens[:end], asked, regions, more_fired, passes)
+
+
+def default_temperatures(levels: int) -> tuple[float, ...]:
+    """Sample the plan, pick the words: 1.0 / 0.8 / 0.5 for the first three levels, then greedy.
+
+    Later levels fill in many positions at once, where independent samples would clash.
+    """
+    return ((1.0, 0.8, 0.5) + (0.0,) * levels)[:levels]
 
 
 def percentile_regions(probs: Tensor, percentile: float) -> int:

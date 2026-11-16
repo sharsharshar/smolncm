@@ -97,9 +97,18 @@ region and across answer lengths, and 83% of sequences have none. So the gap to 
 99.95% is the vocabulary tail, which more training tokens would likely fix (we train on 1B
 positions, the paper's OpenWebText model on about 65B), not something more levels will close.
 
-Decision for the owner: which schedule the generator is built on. Every level is one generator
-pass, and the design assumed 5. Candidates: 7 levels at 98.6%, 9 at 99.2%, 11 at 99.5%, 16 at
-99.7-99.8%. Until that is chosen the small-generator check (step 4) cannot start.
+Decided by the owner (2026-11-16): the generator is built on 11 levels, `1,2,8` then eight 32s,
+with codebook decay 0.99, and NCM must still be faster than AR. Code corruption slides evenly from
+65% to 35% across the ten input levels; sampling temperature is 1.0 / 0.8 / 0.5 for the three
+coarse levels and 0 for the eight full-resolution ones (`default_corruption`,
+`default_temperatures`). DESIGN.md still describes the 4-level design and needs the owner's words.
+
+The speed risk: eleven levels process about 4,272 positions per 512-token answer against AR's
+512, roughly 8 times the arithmetic (the 4-level design was 1.3 times). Job `tok-11` measures it:
+the old trained NCM against the trained AR on 200 validation questions (`scripts/benchmark.py`,
+models from `runs/node-run-1`), then untrained NCM at 4, 7, 9, 11 and 16 levels against AR at
+batch 1, 8 and 32 (`scripts/benchmark_speed.py`), then the 11-level tokenizer for 30,000 steps.
+It also rebuilds the SFT data into `data/generator/sft` in S3.
 
 Added at 09:25 Central: `tok-deep` finished (exit 0, instance terminated). Twenty levels reach
 in 8,000 steps the 99.83% that sixteen needed 30,000 for, then flatten at the same value, which

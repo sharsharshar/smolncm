@@ -246,6 +246,32 @@ def test_generation_runs_end_to_end_with_a_real_model(tiny_generator_config, tok
     assert all(0 < t < tiny_generator_config.vocab_size for t in result.tokens)
 
 
+def test_a_deeper_schedule_gets_rates_and_temperatures_for_every_level(tiny_config):
+    from dataclasses import replace as dc_replace
+
+    from smolncm.generator import GeneratorConfig
+    from smolncm.generator.config import default_corruption
+    from smolncm.generator.generate import default_temperatures
+
+    assert default_corruption(4) == (0.65, 0.5, 0.35)
+    assert default_temperatures(4) == (1.0, 0.8, 0.5, 0.0)
+    deep = dc_replace(tiny_config, schedule=(1, 2, 4, 8, 8, 8), codebook_sizes=(32,) * 6)
+    config = GeneratorConfig.for_tokenizer(deep, dim=32, layers=2, heads=4, kv_heads=2, ffn_dim=64)
+    assert config.corruption == (0.65, 0.575, 0.5, 0.425, 0.35)
+    assert default_temperatures(6) == (1.0, 0.8, 0.5, 0.0, 0.0, 0.0)
+
+    torch.manual_seed(0)
+    tok = NCMTokenizer(deep).eval()
+    tok.init_codebooks(padded_answers(deep, batch=16, regions=4, seed=0))
+    model = NCMGenerator(config)
+    batch = make_batch(config, true_regions=[2, 3], canvas_regions=[2, 3], prompt_lens=[3, 2])
+    output, inputs = teacher_forward(model, tok, batch, generator=torch.Generator().manual_seed(0))
+    assert len(output.level_logits) == 6
+    assert torch.isfinite(generator_loss(output, inputs).total)
+    result = generate(model.eval(), tok, [3, 4, 5], GenerationSettings(seed=0, max_more=0))
+    assert result.generator_passes == 1 + 1 + 5
+
+
 def test_percentile_picks_the_first_region_count_reaching_it():
     probs = torch.tensor([0.1, 0.2, 0.4, 0.3])
     assert percentile_regions(probs, 0.5) == 3

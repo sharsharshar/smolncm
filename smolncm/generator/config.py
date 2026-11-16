@@ -49,7 +49,7 @@ class GeneratorConfig:
             schedule=tokenizer.schedule,
             codebook_sizes=tokenizer.codebook_sizes,
             pad_id=tokenizer.pad_id,
-            corruption=cls.corruption[: tokenizer.num_levels - 1],
+            corruption=default_corruption(tokenizer.num_levels),
         )
         return replace(base, **overrides)
 
@@ -70,6 +70,18 @@ class GeneratorConfig:
     @property
     def more_id(self) -> int:
         return self.codebook_sizes[0] + 1
+
+
+def default_corruption(levels: int) -> tuple[float, ...]:
+    """One rate per level except the last, sliding evenly from 65% down to 35%.
+
+    Early levels are corrupted most and the average stays near 50%, the paper's pick; with four
+    levels this is the 65 / 50 / 35 the design started from.
+    """
+    steps = levels - 1
+    if steps <= 1:
+        return (0.65,) * steps
+    return tuple(round(0.65 - 0.30 * i / (steps - 1), 4) for i in range(steps))
 
 
 def _validate(config: GeneratorConfig) -> None:
