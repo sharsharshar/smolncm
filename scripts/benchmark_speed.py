@@ -94,13 +94,17 @@ def main() -> None:
     parser.add_argument("--warmup", type=int, default=2)
     parser.add_argument("--layers", type=int, default=None, help="override depth of both models, for quick local runs")
     parser.add_argument("--bf16", action="store_true", help="run both models under bf16 autocast")
-    parser.add_argument("--compile", choices=("none", "default", "reduce-overhead"), default="none",
+    parser.add_argument("--compile", choices=("none", "default"), default="none",
                         help="torch.compile both models the same way; AR also switches to a static key/value cache")
     parser.add_argument("--out", type=Path, default=Path("runs/speed/latest"))
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
 
     device = args.device
+    if args.compile != "none":
+        # NCM is called with a different shape for every level, answer length and batch size. The
+        # default limit of 8 recompiles made the 9-level model fall back to uncompiled code.
+        torch._dynamo.config.recompile_limit = 512
     autocast = torch.autocast(device_type=device.split(":")[0], dtype=torch.bfloat16, enabled=args.bf16)
     generator = torch.Generator().manual_seed(0)
     rows = []
