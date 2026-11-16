@@ -44,6 +44,27 @@ accuracy is 99%. Full-depth accuracy is still only 77%, and it was still rising 
 level filter adds 0.6 points at full depth and 3.5 at the 8-codes level. Use A+B as the base recipe:
 `--prequant-norm --untie-output --ema-decay 0.95 --level-filter`.
 
+## Running overnight (started 2026-11-16, 01:15 Central)
+
+Two jobs, each on its own L40S (g6e.xlarge is 4 vCPUs, so two fit in the 8-vCPU G quota), 5-hour
+caps, all variants on the A+B recipe. Results land in `runs/<job>/<variant>/log.jsonl` in S3.
+
+- `tok-cap2`: `a-2full` (1,2,8,32,32), `b-cb16k`, `c-2full-cb16k`, `d-base-30k` (30,000 steps).
+- `tok-levels`: more codes per token. `a-7lv` (1,2,4,8,16,32,32), `b-10lv`
+  (1,2,4,8,16,16,32,32,32,32), `c-10lv-cb8k` (same, 8,192 entries), `d-16lv-cb8k`
+  (1,2,4,8,8,16,16,16,32,32,32,32,32,32,32,32, 8,192 entries).
+
+Why `tok-levels`: the authors' text tokenizers spend 4 to 11 codes per token (OpenWebText: 32
+levels of 8,192 entries over 1,024 tokens; LM1B: 12 levels over 128), ours spends 1.3. Their
+encoder is a plain embedding lookup and their decoder one block, like ours, so code count is the
+largest remaining difference. More levels means more generator passes: the owner picks the point
+on the accuracy-versus-levels curve.
+
+Overnight procedure (the owner asked for no interaction until morning): when a job ends, record
+its numbers in the table above, commit and push, then launch the round that follows from them.
+Try p5.4xlarge first on every launch and fall back to g6e. Stop conditions: full-depth accuracy
+of 99% or better, a choice that changes the design rather than tunes it, or any job above ~$50.
+
 ## Next steps, in order
 
 1. Capacity on the stable recipe (job name `tok-cap2`): A+B with (a) a second full-resolution
