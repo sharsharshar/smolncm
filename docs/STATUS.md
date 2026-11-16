@@ -46,6 +46,7 @@ generator's jumps too. Rerunning SFT or pretraining on the current tokenizer wou
 | tok-lr a | A+B, 16 levels, 4,096 entries, lr 4e-4 | 99.54 / 99.74 / 99.76 / 99.77%, commitment 0.25 |
 | tok-lr b | A+B, 16 levels, 4,096 entries, lr 1e-4 | 97.02 / 98.80 / 99.12 / 99.18%, commitment 0.25 |
 | tok-11 | A+B, 11 levels (1-2-8 then eight 32s), 4,096 entries, decay 0.99, 30,000 steps | 99.71% at 3,000, 99.81 at 6,000, 99.89 at 15,000, 99.90 at 30,000, commitment 0.18 |
+| tok-9 | A+B, 9 levels (1-2-8 then six 32s), 4,096 entries, decay 0.99, 30,000 steps | 99.44% at 3,000, 99.75 at 6,000, 99.87 at 15,000, 99.88 at 30,000 (flat from 21,000), commitment 0.22 |
 
 More training does not help, more capacity helps far less than it should, and accuracy can fall as
 training goes on. In the long run the commitment loss (distance between the encoder's vectors and
@@ -165,9 +166,9 @@ ends at 99.90% exact tokens with 91% of whole 512-token sequences exact, the bes
 and 0.05 points from the paper's 99.95%. It is at `runs/tok-11/tokenizer-11lv/tokenizer.pt`.
 
 Running (p5.4xlarge tried first on every launch; none has had capacity):
-- `tok-9` (since 12:45): the 9-level tokenizer, same recipe. 99.88% at step 24,000 with 90% of
-  sequences exact, so it is within 0.02 to 0.03 points of 11 levels for about 20% less time per
-  answer. The owner leans towards 9 for speed.
+- `tok-9` finished at 14:32 (exit 0, instance terminated): 99.88% with 90% of sequences exact,
+  0.02 points below 11 levels for about 20% less time per answer. This is the tokenizer the
+  generator will use: `runs/tok-9/tokenizer-9lv/tokenizer.pt`.
 
 Queued at 14:40 Central for the accuracy-versus-levels curve on the final recipe (decay 0.99,
 30,000 steps, `1,2,8` then N 32s): `tok-curve-a` runs 8 and 6 levels after a compiled speed
@@ -199,6 +200,9 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
   depends on regions being independent.)
 - LLM judge for the benchmark, ROUGE-L only, or both? (`scripts/benchmark.py` writes
   `answers.jsonl` so a judge can be added later without regenerating.)
+- A100s are out of reach for now (checked 2026-11-16 14:40 Central): AWS sells them only as
+  8-GPU p4d/p4de machines needing 96 P vCPUs; the P quota is 64 and the request for 96 is closed
+  without a change. The G quota is still 8 vCPUs; the request for 48 is closed without a change.
 - GPU availability (2026-11-16): the P quota is 64 vCPUs, but single-H100 p5.4xlarge has no
   capacity on demand or Spot (Spot placement score 1 of 10 everywhere). One L40S (g6e) is usually
   found after trying zones; A10G (g5.2xlarge, 24 GB, untested with our batches) scores 9. The
