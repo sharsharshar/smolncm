@@ -31,6 +31,7 @@ generator's jumps too. Rerunning SFT or pretraining on the current tokenizer wou
 | tok-levels a | A+B, 1-2-4-8-16-32-32 | 89.3 / 92.4 / 93.2 / 93.5%, commitment 0.44 |
 | tok-levels d | A+B, 16 levels (1-2-4-8-8-16-16-16 then 8x 32), 8,192 entries | 99.16 / 99.61 / 99.71 / 99.72%, commitment 0.21 |
 | tok-cap2 c | A+B, 1-2-8-32-32, 16,384 entries | 95.7 / 96.2 / 96.3 / 96.1%, commitment 0.36 |
+| tok-cap2 d | A+B unchanged, 30,000 steps | 77.6% at 8,000, 78.8% at 20,000, 78.9% at 30,000 (flat from 22,000), commitment 0.58 |
 
 More training does not help, more capacity helps far less than it should, and accuracy can fall as
 training goes on. In the long run the commitment loss (distance between the encoder's vectors and
@@ -67,15 +68,15 @@ encoder is a plain embedding lookup and their decoder one block, like ours, so c
 largest remaining difference. More levels means more generator passes: the owner picks the point
 on the accuracy-versus-levels curve.
 
-Reading at 03:40 Central (`tok-levels` finished, exit 0; `tok-cap2` d still running, 78.8% at
-step 20,000 of 30,000): the number of full-resolution levels is the lever. Full-depth accuracy by
+Reading at 04:00 Central (`tok-cap2` and `tok-levels` both finished, exit 0, instances
+terminated; longer training of the base recipe levels off at 78.9%): the number of full-resolution levels is the lever. Full-depth accuracy by
 count of 32-per-region levels: one 76.9%, two 93.3-93.5% (with or without gentle steps before
 them), four 99.0%, eight 99.72%. Whole 512-token sequences exact: 1.4%, 10%, 50%, 76%. Codebook
 size matters only when levels are few: 16,384 entries lift two full levels from 93.3 to 96.1, but
 8,192 adds nothing at ten levels. Commitment stays flat in every run and falls as levels are added.
 The 16-level run gained only 0.01 points over its last 2,000 steps, so 99.95% is not yet reached.
 
-Next, on the first free GPU (p5.4xlarge tried first each time, none available so far):
+Running since 03:45 and 03:57 Central, one L40S each (p5.4xlarge tried first, none available):
 - `tok-long2`: the 16-level variant for 30,000 steps, to see whether training length closes the
   gap from 99.72% to the paper's 99.95%.
 - `tok-full`: do the gentle middle levels matter, or only the full-resolution ones? 1-2-8 followed
