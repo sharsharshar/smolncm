@@ -524,6 +524,42 @@ Next after these: retrain the 15-level tokenizer for the full 30,000 steps (it s
 - 13:52 Central: the `ar-small` and `gen-abl` launch loops had died at 12:10 with a session
   restart (the AWS proxy went away with it), so nothing ran for 1 hour 40 minutes. Relaunching.
 
+### First benchmark against AR (job `ar-small`, finished 15:14 Central, exit 0, instance terminated)
+
+200 validation questions, ROUGE-L against the reference, one L40S. NCM = `gen-interp18` (8
+layers, 15-level schedule, 295M pretraining tokens, 12M SFT tokens). AR = the first run's full
+model (30 layers, about 10B tokens), so this is the ceiling, not a fair opponent.
+
+| | ROUGE-L | answer length / reference | seconds per answer | passes |
+|---|---|---|---|---|
+| NCM small | 0.157 | 2.78x | 0.14 | 16 |
+| AR full | 0.287 | 1.06x | 5.29 | 227 |
+
+By reference length (NCM / AR ROUGE-L; mean tokens written against the reference's):
+1 region 0.04 / 0.58 (169 tokens for a 19-token reference); 2-4 regions 0.13 / 0.27 (181 for
+78); 5-8 regions 0.18 / 0.31 (272 for 198); 9-16 regions 0.17 / 0.25 (312 for 341).
+
+In words: NCM reaches a bit over half of the full AR's overlap and is 37 times faster per
+answer. The biggest single loss is length, not wording: level 0 asks for about 7 regions when
+the answer needs 1 (right within one region only 43% of the time; the design wants 70%), so
+short questions get answers nine times too long. On long answers, where length matters less,
+the gap is 0.17 against 0.25. The length machinery only learns in SFT, and these small runs
+give SFT 12M tokens (1,500 steps at 8,192) where the first full run gave it 200M.
+
+The same-size AR did not finish: its 8-layer pretraining ran (18,000 steps, 56.6M parameters
+against NCM's 78M, eval loss 3.12, `data/ar/pretrain-150m` rebuilt and kept in S3), but SFT ran
+out of GPU memory in the step-500 evaluation (default eval batch too large), so there is no
+small-AR benchmark yet.
+
+Queued at 15:30 Central (no L40S capacity at 15:28; loops retrying; H100 tried first):
+- `ar-small2` (2-hour cap, about $3.70 at most): the small AR's SFT again with 8,192-token eval
+  batches, then the benchmark of NCM against it.
+- `gen-sftlong` (4-hour cap, about $7.50 at most): the same pretrained NCM with SFT for 6,000
+  steps at 16,384 tokens (98M tokens, about one pass over the pairs), then samples and the
+  benchmark against the full AR. Tests whether length, and with it ROUGE-L, is mostly an SFT
+  budget problem. If it helps, the small AR gets the same longer SFT for a fair comparison.
+- `gen-abl` (the 9-level interpolating control and the 20-level ablation) waits behind these.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
