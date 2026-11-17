@@ -47,6 +47,8 @@ generator's jumps too. Rerunning SFT or pretraining on the current tokenizer wou
 | tok-lr b | A+B, 16 levels, 4,096 entries, lr 1e-4 | 97.02 / 98.80 / 99.12 / 99.18%, commitment 0.25 |
 | tok-11 | A+B, 11 levels (1-2-8 then eight 32s), 4,096 entries, decay 0.99, 30,000 steps | 99.71% at 3,000, 99.81 at 6,000, 99.89 at 15,000, 99.90 at 30,000, commitment 0.18 |
 | tok-9 | A+B, 9 levels (1-2-8 then six 32s), 4,096 entries, decay 0.99, 30,000 steps | 99.44% at 3,000, 99.75 at 6,000, 99.87 at 15,000, 99.88 at 30,000 (flat from 21,000), commitment 0.22 |
+| tok-curve-a 8lv | A+B, 8 levels (1-2-8 then five 32s), 4,096 entries, decay 0.99, 30,000 steps | 99.68% at 6,000, 99.82 at 12,000, 99.86 at 30,000, 88% of sequences exact |
+| tok-curve-a 6lv | A+B, 6 levels (1-2-8 then three 32s), same recipe | 99.14% at 6,000, 99.46 at 12,000, 99.55 at 30,000, 67% of sequences exact |
 
 More training does not help, more capacity helps far less than it should, and accuracy can fall as
 training goes on. In the long run the commitment loss (distance between the encoder's vectors and
@@ -237,9 +239,12 @@ Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
   there is no 16-level generator result. Not rerun, since the 10-level result showed no gain;
   a rerun needs 8,192 tokens per batch.
-- `tok-curve-a` (running): 8-level tokenizer finished at 99.86%; 6-level in progress.
+- `tok-curve-a` finished at 18:44 (exit 0, instance terminated). On the final recipe: 6 levels
+  99.55%, 8 levels 99.86%, 9 levels 99.88%, 11 levels 99.90%. Eight is the knee: three more
+  levels buy 0.04 points, two fewer cost 0.31 (about three times the wrong tokens).
 - `gen-slot` (running since 18:43 on an L40S): described above.
-- `tok-curve-b` (held): corrected compiled speed benchmark, then 7- and 5-level tokenizers.
+- `tok-curve-b` (launching since 19:21): corrected compiled speed benchmark, then 7- and 5-level
+  tokenizers.
 
 Decision for the owner is deferred until `gen-slot` reports: the schedule cannot be chosen for
 the generator until some small generator writes non-repeating text.
