@@ -334,6 +334,15 @@ Queued at 21:50 Central (each launch tries p5.4xlarge first, both L40S slots wer
 - `gen-slot plain-18k` keeps running; it has the bug, so only its training-style accuracy at
   three times the training is usable, not its samples.
 
+`gen-slot plain-18k` finished at 22:29 Central (exit 0, instance terminated): the plain 9-level
+generator with three times the pretraining (18,000 steps, about 295M tokens), trained with the
+canvas bug. Code accuracy by level on training-style canvases after SFT: 16 / 15 / 17 / 42 / 67 /
+57 / 45 / 37 / 33% (6,000 steps: about 15 / 14 / 15 / 40 / 63 / 50 / 38 / 32 / 29%). In words:
+three times the training buys 2 to 7 points per level, most at the full-resolution levels, so the
+small generator is not saturated but scale alone moves slowly. Its samples still repeat (about
+45% of words by a quick recount, against 53%), but they were generated on the mismatched canvas,
+so that number says little.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
