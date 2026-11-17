@@ -174,6 +174,13 @@ NCM pass (about 12 ms, was 27), so going from 4 to 9 levels costs a factor of tw
 batches of 32 the lead shrinks to about 5.7x at 9 levels, because AR batches well and NCM's
 full-resolution levels do not. Random weights and fixed lengths: this is latency only, not quality.
 
+Same benchmark under bf16 (21:01 Central, the precision both models train in). Batch 1 is
+unchanged (9 levels: 4.2x / 17x / 34x at 64 / 256 / 512 tokens; 4 levels: 8.5x / 34x / 67x).
+Batch 32 improves a lot for NCM: 9 levels take 0.15 / 0.22 / 0.40 s against AR's 0.60 / 2.30 /
+4.75 s, so 4.1x / 10x / 12x (4 levels: 8.4x / 27x / 39x). In words: at half precision the wide
+full-resolution passes stop being the bottleneck, and the batch-32 lead for long answers doubles
+from about 6x to about 12x. Quote the bf16 table when both models are served in bf16.
+
 Added at 09:25 Central: `tok-deep` finished (exit 0, instance terminated). Twenty levels reach
 in 8,000 steps the 99.83% that sixteen needed 30,000 for, then flatten at the same value, which
 fits the rare-vocabulary ceiling. The authors' codebook decay of 0.99 is worth 0.13 points at
