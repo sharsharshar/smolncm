@@ -349,6 +349,17 @@ pending / 6 levels 99.55% (67%) / 7 levels 99.78% (82%) / 8 levels 99.86% (88%) 
 99.88% (90%) / 11 levels 99.90% (91%): each level past 8 buys almost nothing, 7 costs a visible
 share of fully exact answers.
 
+`tok-curve-b` finished at 23:51 Central (exit 0, instance terminated). 5-level tokenizer
+(1-2-8-32-32, final recipe, 30,000 steps): 96.3% of tokens exact, 18% of whole sequences exact.
+Full curve on the final recipe, tokens exact (whole sequences exact): 5 levels 96.3% (18%), 6
+levels 99.55% (67%), 7 levels 99.78% (82%), 8 levels 99.86% (88%), 9 levels 99.88% (90%), 11
+levels 99.90% (91%). In words: with two full-resolution levels about one token in 27 is wrong and
+most answers have an error somewhere; the third full-resolution level removes nearly all of
+that, and returns shrink quickly after the fifth (8 levels).
+
+`gen-fix` started at 23:24 Central on an L40S. `tok-interp` had no capacity at 00:27 (no
+g6e.xlarge or p5.4xlarge in any zone); its loop keeps trying.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
