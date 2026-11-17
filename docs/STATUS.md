@@ -155,6 +155,25 @@ and 5.0x at 512 tokens, batch 32; treat these as a floor. Fixed in `031ef6f` (re
 raised; the reduce-overhead mode crashed and was dropped). The rerun is the first step of
 `tok-curve-b`.
 
+Compiled speed, corrected (job `tok-curve-b`, one L40S, 20:31 Central, both models compiled, no
+recompile warning in the job log, full precision). Seconds per answer, and how many times faster
+NCM is than AR:
+
+| Answer | AR | 4-level NCM | 9-level NCM |
+|---|---|---|---|
+| 64 tokens, batch 1 | 0.49 | 0.057 (8.6x) | 0.118 (4.1x) |
+| 256 tokens, batch 1 | 1.99 | 0.058 (34x) | 0.119 (17x) |
+| 512 tokens, batch 1 | 3.96 | 0.059 (68x) | 0.121 (33x) |
+| 64 tokens, batch 32 | 0.86 | 0.074 (12x) | 0.19 (4.5x) |
+| 256 tokens, batch 32 | 3.41 | 0.16 (21x) | 0.60 (5.7x) |
+| 512 tokens, batch 32 | 6.83 | 0.30 (23x) | 1.20 (5.7x) |
+
+In words: against a properly optimized AR decoder the 9-level NCM still writes a one-off 512-token
+answer 33 times faster and a short 64-token answer 4 times faster. Compiling halves the cost of an
+NCM pass (about 12 ms, was 27), so going from 4 to 9 levels costs a factor of two, as before. In
+batches of 32 the lead shrinks to about 5.7x at 9 levels, because AR batches well and NCM's
+full-resolution levels do not. Random weights and fixed lengths: this is latency only, not quality.
+
 Added at 09:25 Central: `tok-deep` finished (exit 0, instance terminated). Twenty levels reach
 in 8,000 steps the 99.83% that sixteen needed 30,000 for, then flatten at the same value, which
 fits the rare-vocabulary ceiling. The authors' codebook decay of 0.99 is worth 0.13 points at
