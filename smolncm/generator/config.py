@@ -39,6 +39,10 @@ class GeneratorConfig:
     # per slot per level. Copy-expansion gives every position under one parent code the same
     # input, and rotary positions alone separate them only weakly.
     slot_sticker: bool = False
+    # Ablation: when the input canvas was corrupted, grade each later level on the code that best
+    # repairs that canvas (the tokenizer's own rule applied to what is still missing) instead of
+    # the true code, which was computed against an undamaged canvas and cannot undo the damage.
+    corrective_targets: bool = False
 
     def __post_init__(self) -> None:
         _validate(self)

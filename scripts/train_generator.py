@@ -32,6 +32,8 @@ def main() -> None:
     parser.add_argument("--eval-every", type=int, default=defaults.eval_every)
     parser.add_argument("--eval-tokens-per-batch", type=int, default=defaults.eval_tokens_per_batch)
     parser.add_argument("--layers", type=int, default=None, help="override depth, for quick local runs only")
+    parser.add_argument("--corrective-targets", action="store_true",
+                        help="ablation: grade later levels on the code that repairs the corrupted input canvas")
     parser.add_argument("--slot-sticker", action="store_true", help="ablation: learned slot-in-region vector per level")
     parser.add_argument("--attention", choices=("auto", "sdpa", "flex"), default=defaults.attention)
     parser.add_argument("--compile", action="store_true", help="torch.compile (decided by the runbook's timing run)")
@@ -52,6 +54,8 @@ def main() -> None:
     overrides = {"layers": args.layers} if args.layers else {}
     if args.slot_sticker:
         overrides["slot_sticker"] = True
+    if args.corrective_targets:
+        overrides["corrective_targets"] = True
     overrides = overrides or None
     metrics = train_generator(
         train_config, args.tokenizer, args.data or Path("data/generator") / args.stage,

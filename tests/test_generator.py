@@ -426,3 +426,31 @@ def test_generator_follows_an_interpolating_tokenizer(tiny_config):
     assert torch.allclose(layout.positions[0], torch.tensor([5 / 6, 3.5, 37 / 6]))
     result = generate(NCMGenerator(config).eval(), tok, [1, 2, 3], GenerationSettings(seed=0))
     assert result.generator_passes == 1 + 1 + (config.num_levels - 1)
+
+
+def test_corrective_targets_repair_the_damaged_canvas(tiny_generator_config, tokenizer):
+    # Default targets are the true codes even when the input canvas was corrupted, so later levels
+    # cannot undo an earlier mistake. Corrective targets re-encode what is still missing from the
+    # canvas the generator was actually given.
+    from dataclasses import replace
+
+    import torch.nn.functional as F
+
+    plain = replace(tiny_generator_config, corruption=(1.0, 1.0, 1.0))
+    fixing = replace(plain, corrective_targets=True)
+    batch = make_batch(plain, true_regions=[3, 3], canvas_regions=[3, 3], prompt_lens=[2, 2])
+    clean = build_teacher_inputs(batch, tokenizer, fixing, corrupt=False)
+    true = build_teacher_inputs(batch, tokenizer, plain, corrupt=False)
+    assert all(torch.equal(a, b) for a, b in zip(clean.labels, true.labels))  # nothing to repair
+
+    seed = lambda: torch.Generator().manual_seed(0)
+    damaged_true = build_teacher_inputs(batch, tokenizer, plain, corrupt=True, generator=seed())
+    damaged_fix = build_teacher_inputs(batch, tokenizer, fixing, corrupt=True, generator=seed())
+    assert torch.equal(damaged_true.labels[0], damaged_fix.labels[0])
+    assert not torch.equal(damaged_true.labels[-1], damaged_fix.labels[-1])
+    z, q, last = tokenizer.embed(batch.answer), tokenizer.quantizer, plain.num_levels - 1
+
+    def miss(inputs):  # distance from z once the last level's target is added to its input canvas
+        return float((z - inputs.canvases[last] - q.shape(last, q.up(last, F.embedding(inputs.labels[last], q.codebook(last))))).pow(2).mean())
+
+    assert miss(damaged_fix) < miss(damaged_true)

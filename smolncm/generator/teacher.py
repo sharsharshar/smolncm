@@ -10,6 +10,7 @@ from torch import Tensor
 from smolncm.generator.config import GeneratorConfig
 from smolncm.generator.model import GeneratorOutput, LevelBlock, NCMGenerator
 from smolncm.tokenizer import NCMTokenizer
+from smolncm.tokenizer.multiscale import nearest
 
 IGNORE = -100
 
@@ -46,7 +47,8 @@ def build_teacher_inputs(
     _check_matching_layout(tokenizer, config)
     # The tokenizer is region-local, so encoding the PAD-only regions past an answer's end
     # cannot change the codes of its real regions.
-    ids = tokenizer.encode(batch.answer)
+    ids = list(tokenizer.encode(batch.answer))
+    z = tokenizer.embed(batch.answer).float() if config.corrective_targets and corrupt else None
     total_regions = batch.answer.shape[1] // config.region_size
     kept = torch.minimum(batch.canvas_regions, batch.true_regions)
     more = batch.canvas_regions < batch.true_regions
@@ -55,6 +57,9 @@ def build_teacher_inputs(
     for level, per_region in enumerate(config.schedule):
         region_of = torch.arange(total_regions * per_region, device=canvas.device) // per_region
         canvases.append(tokenizer.quantizer.down(level, canvas))
+        if z is not None and level > 0:
+            with torch.autocast(device_type=canvas.device.type, enabled=False):
+                ids[level], _ = nearest(tokenizer.quantizer.down(level, z - canvas), tokenizer.quantizer.codebook(level))
         if level == 0:
             level_valid, level_labels = _level1_targets(ids[0], region_of, batch, more, config)
         else:
