@@ -292,7 +292,49 @@ A caution on the true-codes table: exact-token scores from a generative model ar
 (AR also predicts well under half of next tokens), so the repeated-word rate and how the samples
 read are the better signals.
 
-Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
+### Bug found 2026-11-16, 21:40 Central: training and generation fed the generator different canvases
+
+`smolncm/generator/teacher.py` built the input canvas from plain copies of the codes. Generation
+rebuilds it with `canvas_from_ids`, which also applies the tokenizer's level filter, and the filter
+is what the codes were computed against. Every generator trained on a level-filter tokenizer
+(`gen-small`, `gen-gentle`, `gen-slot`) therefore met inputs at inference it had never seen.
+Measured on the 9-level `gen-small` generator with true codes (24 validation answers, CPU): the
+two canvases differ by 34 to 91% of their size, and code accuracy falls from training-style to
+inference-style canvas at every level:
+
+| Level | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|
+| training-style canvas | 9.8 | 12.2 | 37.0 | 62.2 | 49.0 | 38.1 | 29.4 | 26.8 |
+| inference-style canvas | 5.5 | 9.9 | 15.4 | 49.5 | 36.3 | 31.4 | 24.7 | 21.4 |
+
+The worst hit is level 4, the 8-to-32 step blamed for the repeated words (37% to 15%). So the
+repetition numbers above (53 / 56 / 60%) and the true-codes table are confounded, and the
+"independent parallel choices" explanation is unproven. The first run's 4-level generator had no
+level filter and also repeated, so the bug is not the whole story. Fixed in `5d8d93e` with a test
+that training canvases equal generation's.
+
+Owner decision (21:35 Central): go ahead with option 1; scaling up training can also be tried if
+an H100 turns up.
+
+Option 1 is implemented in `c024a4e`: `--interpolate` makes the tokenizer shrink by area
+averaging and expand by linear interpolation inside each region, so schedule entries need not
+divide 32. Design choices made here, for the owner to confirm: linear expansion applies at every
+level when the flag is on (the authors' way), not only at the new in-between levels; at a region's
+edge it repeats the edge position rather than blend into the next region; rotary positions stay
+at the middle of the tokens a position covers.
+
+Queued at 21:50 Central (each launch tries p5.4xlarge first, both L40S slots were busy):
+- `gen-fix` (3-hour cap, about $5.60 at most): the plain 9-level small generator, 6,000 steps,
+  identical to `gen-small` except for the fix. Compare repeated words with 53%.
+- `tok-interp` (5-hour cap, about $9.30 at most), starts trying once `gen-fix` has launched:
+  final recipe plus `--interpolate`, 30,000 steps each. `fine-15lv` =
+  1-2-3-4-6-8-12-16-24-32-32-32-32-32-32 (the fine ramp, then the same six full-resolution levels
+  as the 9-level tokenizer, since those carry reconstruction); `same-9lv` = the 9-level schedule
+  with interpolation, to separate "linear instead of copy" from "finer steps".
+- `gen-slot plain-18k` keeps running; it has the bug, so only its training-style accuracy at
+  three times the training is usable, not its samples.
+
+Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
   there is no 16-level generator result. Not rerun, since the 10-level result showed no gain;
