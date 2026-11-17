@@ -404,6 +404,27 @@ each on an L40S; stop and summarise if the night passes about $40):
    (re-deciding positions inside a level after seeing neighbours' picks) is a new mechanism and
    waits for the owner.
 
+Overnight results, 2026-11-17:
+
+- `gen-corr` (corrective targets, 6,000 steps, finished 02:34 Central, exit 0, instance
+  terminated): with the default temperatures (level 4 greedy) it does NOT fix the repeats: 46%
+  of words repeat the one before (plain `gen-fix` 42%, same counter). Sample: "you you're you you
+  you you you you collaborate on on on on on on on on". Teacher-forced accuracy at the late
+  levels is much higher (15 / 13 / 16 / 39 / 74 / 72 / 63 / 50 / 40% against 15 / 14 / 14 / 39 /
+  62 / 51 / 38 / 30 / 27%) because repair targets are easier to predict, but level 4 is unchanged
+  at 39% and that is where the text is lost. Still to read: the same model with level 4 sampled
+  and later levels greedy (CPU comparison started 04:25 Central, logs in the scratchpad at
+  gcx/dup2.log for corrective and gfx/dup2.log for plain; about 7 minutes per setting).
+- `tok-interp` `fine-15lv` (1-2-3-4-6-8-12-16-24-32x6, interpolating): stopped by its time limit
+  at step 18,360 of 30,000 (it trains 2.4 times slower than 9 levels). 99.84% of tokens exact and
+  87% of whole sequences exact, against 99.88% / 90% for the 9-level copy tokenizer at the full
+  30,000 steps. So linear interpolation inside regions reconstructs as well as average-and-copy.
+  Accuracy by level shows the gentle ramp: 10 / 12 / 14 / 17 / 22 / 29 / 40 / 58 / 70 / 87 / 94 /
+  98.5 / 99.6 / 99.8 / 99.84%. The control `same-9lv` is still training.
+- `gen-interp` queued at 04:23 Central (4-hour cap, about $7.50 at most): plain small generator
+  on `fine-15lv`, 6,000 steps at 16,384 tokens per batch, or 12,000 steps at 8,192 if that does
+  not fit (same tokens). No L40S capacity at 04:26.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
