@@ -11,7 +11,7 @@ from torch.nn.parallel import DistributedDataParallel
 from transformers import LlamaForCausalLM
 
 from smolncm.ar.model import ar_config, build_ar
-from smolncm.ar.sft import ARBatch, ar_sft_batch
+from smolncm.ar.sft import ARBatch, ar_sft_batch, first_rows_within
 from smolncm.data.pairs import PairDataset
 from smolncm.data.prepare_ar import TokenWindows
 from smolncm.distributed import barrier, init_distributed, seed_step, should_stop, shutdown
@@ -132,8 +132,10 @@ def _data(config: ARTrainConfig, data_dir: Path, per_rank: int, load_val: bool):
     val_batches = []
     if load_val:
         val = PairDataset(data_dir / "val")
-        val_batches = [(ar_sft_batch(p, PAD_ID), ar_sft_batch(p, PAD_ID, blank_prompt=True))
-                       for p in val.fixed_batches(config.eval_tokens_per_batch, PAD_ID)]
+        budget = config.eval_tokens_per_batch
+        val_batches = [(first_rows_within(ar_sft_batch(p, PAD_ID), budget),
+                        first_rows_within(ar_sft_batch(p, PAD_ID, blank_prompt=True), budget))
+                       for p in val.fixed_batches(budget, PAD_ID)]
     return (lambda rng: ar_sft_batch(train.sample(per_rank, PAD_ID, rng), PAD_ID)), val_batches
 
 

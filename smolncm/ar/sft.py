@@ -38,3 +38,13 @@ def ar_sft_batch(pairs: PairBatch, pad_id: int, blank_prompt: bool = False) -> A
         attention[i, : len(row)] = 1
         targets[i, : len(label)] = torch.tensor(label)
     return ARBatch(input_ids, attention, targets)
+
+
+def first_rows_within(batch: ARBatch, max_positions: int) -> ARBatch:
+    """The first rows of batch whose padded size fits max_positions (always at least one row).
+
+    Evaluation batches are sized by answer length, but every row is padded to the longest
+    question plus answer, so one long question can multiply the batch far past its budget.
+    """
+    rows = max(1, max_positions // batch.input_ids.shape[1])
+    return ARBatch(batch.input_ids[:rows], batch.attention_mask[:rows], batch.labels[:rows])

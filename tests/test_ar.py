@@ -95,3 +95,16 @@ def test_ar_pretraining_then_sft_end_to_end(tmp_path):
                         eval_tokens_per_batch=64)
     metrics = train_ar(sft, tmp_path / "sft", tmp_path / "out-sft", "cpu", init_from=tmp_path / "out-pretrain" / "model")
     assert np.isfinite(metrics["loss"]) and np.isfinite(metrics["prompt_dependence"])
+
+
+def test_eval_batches_stay_inside_the_position_budget():
+    # One long question pads every row of an evaluation batch to its width; 256 short answers
+    # next to a 1,000-token question asked for 48 GB of logits on a 45 GB card.
+    from smolncm.ar.sft import first_rows_within
+
+    pairs = PairBatch(prompt=torch.ones(8, 100, dtype=torch.long), prompt_len=torch.tensor([100] + [3] * 7),
+                      canvas=torch.full((8, 4), 5), regions=1)
+    batch = first_rows_within(ar_sft_batch(pairs, pad_id=0), max_positions=320)
+    assert batch.input_ids.shape == batch.labels.shape == batch.attention_mask.shape
+    assert batch.input_ids.shape[0] == 3 and batch.input_ids.numel() <= 320
+    assert first_rows_within(ar_sft_batch(pairs, pad_id=0), max_positions=10).input_ids.shape[0] == 1
