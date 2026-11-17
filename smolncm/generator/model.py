@@ -134,8 +134,9 @@ class NCMGenerator(nn.Module):
             pieces.append(piece)
         return pieces
 
-    def _specs(self, blocks: Sequence[LevelBlock]) -> list[tuple[int, Tensor]]:
-        return [(self.config.group_sizes[b.level], b.valid) for b in blocks]
+    def _specs(self, blocks: Sequence[LevelBlock]) -> list[tuple[float, Tensor]]:
+        # A float: with an interpolating tokenizer a position can cover 32 / 12 tokens.
+        return [(self.config.region_size / self.config.schedule[b.level], b.valid) for b in blocks]
 
     def _heads(self, x: Tensor, layout: Layout, blocks, with_level0: bool, offset: int) -> GeneratorOutput:
         x = self.norm(x)

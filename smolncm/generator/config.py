@@ -24,6 +24,7 @@ class GeneratorConfig:
     schedule: tuple[int, ...] = (1, 2, 8, 32)
     codebook_sizes: tuple[int, ...] = (4096, 4096, 4096, 4096)
     pad_id: int = 0
+    interpolate: bool = False  # the tokenizer's; schedule entries then need not divide region_size
     # Every question starts with this token, so even an empty prompt gives level 1 something
     # at a fixed spot to measure distance from. SmolLM2 uses end-of-text (id 0) as its start
     # token too; it never gets confused with padding, which is hidden by prompt_len.
@@ -53,6 +54,7 @@ class GeneratorConfig:
             schedule=tokenizer.schedule,
             codebook_sizes=tokenizer.codebook_sizes,
             pad_id=tokenizer.pad_id,
+            interpolate=tokenizer.interpolate,
             corruption=default_corruption(tokenizer.num_levels),
         )
         return replace(base, **overrides)
@@ -99,7 +101,7 @@ def _validate(config: GeneratorConfig) -> None:
         raise ValueError("need one corruption rate per level except the last")
     if any(not 0.0 <= rate <= 1.0 for rate in config.corruption):
         raise ValueError(f"corruption rates must be in [0, 1], got {config.corruption}")
-    if any(config.region_size % positions for positions in config.schedule):
+    if not config.interpolate and any(config.region_size % positions for positions in config.schedule):
         raise ValueError("every schedule entry must divide region_size")
     if config.loss_weighting not in ("level", "code"):
         raise ValueError(f"loss_weighting must be 'level' or 'code', got {config.loss_weighting!r}")

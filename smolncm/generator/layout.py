@@ -29,7 +29,7 @@ def build_layout(
     prompt_len: Tensor,
     prompt_width: int,
     with_level0: bool,
-    blocks: Sequence[tuple[int, Tensor]],
+    blocks: Sequence[tuple[float, Tensor]],
     dense_mask: bool = True,
 ) -> Layout:
     """prompt_len (B,): real question length per example, padded to prompt_width.

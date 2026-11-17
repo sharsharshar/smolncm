@@ -8,7 +8,7 @@ import torch.nn.functional as F
 from torch import Tensor, nn
 
 from smolncm.tokenizer.kmeans import kmeans
-from smolncm.tokenizer.multiscale import expand, nearest, sample_weighted, shrink
+from smolncm.tokenizer.multiscale import expand, expand_regions, nearest, sample_weighted, shrink, shrink_regions
 
 _SMOOTHING = 1e-5
 
@@ -71,12 +71,18 @@ class MultiscaleQuantizer(nn.Module):
         restart_every: int = 100,
         region_size: int | None = None,
         level_filter: bool = False,
+        schedule: Sequence[int] | None = None,
     ) -> None:
         super().__init__()
         if len(group_sizes) != len(codebook_sizes):
             raise ValueError("need one codebook size per level")
         self.dim = dim
         self.group_sizes = tuple(group_sizes)
+        # Given only by an interpolating tokenizer: positions per region at each level.
+        self.schedule = tuple(schedule) if schedule else None
+        self.region_size = region_size
+        if self.schedule and not region_size:
+            raise ValueError("interpolation needs region_size")
         self.codebook_sizes = tuple(codebook_sizes)
         self.ema_decay = ema_decay
         self.dead_fraction = dead_fraction
@@ -90,6 +96,18 @@ class MultiscaleQuantizer(nn.Module):
         if level_filter and not region_size:
             raise ValueError("the level filter needs region_size")
         self.filters = nn.ModuleList(RegionFilter(dim, region_size) for _ in codebook_sizes) if level_filter else None
+
+    def down(self, level: int, x: Tensor) -> Tensor:
+        """(B, L, d) at one position per token -> this level's positions."""
+        if self.schedule:
+            return shrink_regions(x, self.schedule[level], self.region_size)
+        return shrink(x, self.group_sizes[level])
+
+    def up(self, level: int, x: Tensor) -> Tensor:
+        """This level's positions -> (B, L, d) at one position per token."""
+        if self.schedule:
+            return expand_regions(x, self.schedule[level], self.region_size)
+        return expand(x, self.group_sizes[level])
 
     def shape(self, level: int, expanded: Tensor) -> Tensor:
         """A level's expanded codes as they enter the canvas: filtered when the filter is on."""
@@ -121,10 +139,10 @@ class MultiscaleQuantizer(nn.Module):
         restart_now = update and (int(self.updates) + 1) % self.restart_every == 0
         residual, canvas = z, torch.zeros_like(z)
         ids_per_level, contributions, raw = [], [], []
-        for level, group in enumerate(self.group_sizes):
-            shrunk = shrink(residual, group)
+        for level in range(self.num_levels):
+            shrunk = self.down(level, residual)
             ids, sq_dist = nearest(shrunk, self.codebook(level))
-            raw.append(expand(F.embedding(ids, self.codebook(level)), group))
+            raw.append(self.up(level, F.embedding(ids, self.codebook(level))))
             contribution = self.shape(level, raw[-1])
             if update:
                 self._update_codebook(level, shrunk, ids)
@@ -144,7 +162,7 @@ class MultiscaleQuantizer(nn.Module):
         if not 1 <= len(ids) <= self.num_levels:
             raise ValueError(f"need between 1 and {self.num_levels} levels of codes, got {len(ids)}")
         with _full_precision(ids[0].device):
-            parts = [self.shape(level, expand(F.embedding(level_ids, self.codebook(level)), self.group_sizes[level]))
+            parts = [self.shape(level, self.up(level, F.embedding(level_ids, self.codebook(level))))
                      for level, level_ids in enumerate(ids)]
         if len({part.shape for part in parts}) != 1:
             raise ValueError("code levels describe different lengths; check the IDs come from one encoding")
@@ -160,12 +178,12 @@ class MultiscaleQuantizer(nn.Module):
         z = z.detach().float()
         residual, canvas = z, torch.zeros_like(z)
         with _full_precision(z.device):
-            for level, group in enumerate(self.group_sizes):
-                shrunk = shrink(residual, group)
+            for level in range(self.num_levels):
+                shrunk = self.down(level, residual)
                 centers = kmeans(shrunk.reshape(-1, self.dim), self.codebook_sizes[level], iters, generator)
                 self.set_codebook(level, centers)
                 ids, _ = nearest(shrunk, centers)
-                canvas = canvas + self.shape(level, expand(F.embedding(ids, centers), group))
+                canvas = canvas + self.shape(level, self.up(level, F.embedding(ids, centers)))
                 residual = z - canvas
 
     def _update_codebook(self, level: int, shrunk: Tensor, ids: Tensor) -> None:

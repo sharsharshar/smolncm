@@ -9,7 +9,6 @@ from torch import Tensor
 
 from smolncm.generator.model import LevelBlock, NCMGenerator
 from smolncm.tokenizer import NCMTokenizer
-from smolncm.tokenizer.multiscale import shrink
 
 
 @dataclass(frozen=True)
@@ -69,7 +68,7 @@ def generate(
     ids = [level1[: regions * config.schedule[0]][None]]
 
     for level in range(1, config.num_levels):
-        canvas = shrink(tokenizer.quantizer.canvas_from_ids(ids), config.group_sizes[level])
+        canvas = tokenizer.quantizer.down(level, tokenizer.quantizer.canvas_from_ids(ids))
         logits = run.level(level, canvas)
         ids.append(_pick(logits, settings.temperatures[level], rng)[None])
         passes += 1

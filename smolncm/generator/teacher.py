@@ -10,7 +10,6 @@ from torch import Tensor
 from smolncm.generator.config import GeneratorConfig
 from smolncm.generator.model import GeneratorOutput, LevelBlock, NCMGenerator
 from smolncm.tokenizer import NCMTokenizer
-from smolncm.tokenizer.multiscale import expand, shrink
 
 IGNORE = -100
 
@@ -53,9 +52,9 @@ def build_teacher_inputs(
     more = batch.canvas_regions < batch.true_regions
     canvas = torch.zeros(*batch.answer.shape, config.canvas_dim, device=batch.answer.device)
     canvases, valid, labels = [], [], []
-    for level, (per_region, group) in enumerate(zip(config.schedule, config.group_sizes)):
+    for level, per_region in enumerate(config.schedule):
         region_of = torch.arange(total_regions * per_region, device=canvas.device) // per_region
-        canvases.append(shrink(canvas, group))
+        canvases.append(tokenizer.quantizer.down(level, canvas))
         if level == 0:
             level_valid, level_labels = _level1_targets(ids[0], region_of, batch, more, config)
         else:
@@ -71,7 +70,7 @@ def build_teacher_inputs(
             # Through the level filter and in full precision, exactly as canvas_from_ids does at
             # inference. Plain copies here made training canvases differ from generation's.
             with torch.autocast(device_type=canvas.device.type, enabled=False):
-                copies = expand(F.embedding(fed, tokenizer.quantizer.codebook(level)), group)
+                copies = tokenizer.quantizer.up(level, F.embedding(fed, tokenizer.quantizer.codebook(level)))
                 canvas = canvas + tokenizer.quantizer.shape(level, copies)
     level0 = torch.where(batch.length_labeled, batch.true_regions - 1, IGNORE)
     return TeacherInputs(tuple(canvases), tuple(valid), tuple(labels), level0)
@@ -104,8 +103,8 @@ def _level1_targets(
 
 def _check_matching_layout(tokenizer: NCMTokenizer, config: GeneratorConfig) -> None:
     t = tokenizer.config
-    ours = (config.canvas_dim, config.region_size, config.schedule, config.codebook_sizes, config.pad_id)
-    theirs = (t.dim, t.region_size, t.schedule, t.codebook_sizes, t.pad_id)
+    ours = (config.canvas_dim, config.region_size, config.schedule, config.codebook_sizes, config.pad_id, config.interpolate)
+    theirs = (t.dim, t.region_size, t.schedule, t.codebook_sizes, t.pad_id, t.interpolate)
     if ours != theirs:
         raise ValueError(f"generator canvas layout {ours} does not match the tokenizer's {theirs}")
 

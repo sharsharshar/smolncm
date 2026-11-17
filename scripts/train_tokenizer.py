@@ -34,6 +34,8 @@ def main() -> None:
     parser.add_argument("--prequant-norm", action="store_true", help="normalize vectors before quantizing")
     parser.add_argument("--untie-output", action="store_true", help="separate output layer for word scores")
     parser.add_argument("--level-filter", action="store_true", help="learned in-region filter after each level")
+    parser.add_argument("--interpolate", action="store_true",
+                        help="area shrink and linear expand inside regions; allows entries such as 3, 6, 12, 24")
     parser.add_argument("--ema-decay", type=float, default=None, help="codebook moving-average decay")
     parser.add_argument("--dead-fraction", type=float, default=None,
                         help="restart entries used less than this share of an even split; 0 turns restarts off")
@@ -53,7 +55,7 @@ def main() -> None:
         eval_tokens_per_batch=args.eval_tokens_per_batch, compile=args.compile, deadline=args.deadline,
         checkpoint_every=args.checkpoint_every, resume=not args.no_resume,
     )
-    config = TokenizerConfig()
+    config = replace(TokenizerConfig(), interpolate=args.interpolate)
     if args.schedule:
         schedule = tuple(int(n) for n in args.schedule.split(","))
         config = replace(config, schedule=schedule, codebook_sizes=(config.codebook_sizes[0],) * len(schedule))

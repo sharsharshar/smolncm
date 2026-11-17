@@ -24,7 +24,6 @@ from smolncm.ar.model import ar_config, build_ar  # noqa: E402
 from smolncm.generator.config import GeneratorConfig  # noqa: E402
 from smolncm.generator.model import LevelBlock, NCMGenerator  # noqa: E402
 from smolncm.tokenizer import NCMTokenizer, TokenizerConfig  # noqa: E402
-from smolncm.tokenizer.multiscale import shrink  # noqa: E402
 
 
 def _sync(device: str) -> None:
@@ -68,7 +67,7 @@ def ncm_answers(model: NCMGenerator, tokenizer: NCMTokenizer, prompt: torch.Tens
         if level == 0:
             canvas = torch.zeros(batch, regions * config.schedule[0], config.canvas_dim, device=prompt.device)
         else:
-            canvas = shrink(tokenizer.quantizer.canvas_from_ids(ids), config.group_sizes[level])
+            canvas = tokenizer.quantizer.down(level, tokenizer.quantizer.canvas_from_ids(ids))
         valid = torch.ones(canvas.shape[:2], dtype=torch.bool, device=prompt.device)
         logits = model(None, None, [LevelBlock(level, canvas, valid)], False, cache=cache).level_logits[0]
         ids.append(logits[..., : config.codebook_sizes[level]].argmax(dim=-1))

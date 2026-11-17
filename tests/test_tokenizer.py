@@ -197,3 +197,58 @@ def test_fixed_tokenizer_learns_to_reconstruct(tiny_config):
     tokenizer.eval()
     accuracy = (tokenizer(tokens).logits.argmax(-1) == tokens).float().mean().item()
     assert accuracy > 0.95, f"reconstruction accuracy {accuracy:.3f}"
+
+
+FINE_STEPS = (1, 2, 3, 4, 6, 8)  # 3 and 6 do not divide the tiny region of 8 tokens
+
+
+def test_schedule_entries_must_divide_the_region_unless_interpolating(tiny_config):
+    from dataclasses import replace
+
+    with pytest.raises(ValueError, match="divide"):
+        replace(tiny_config, schedule=FINE_STEPS, codebook_sizes=(32,) * 6)
+    replace(tiny_config, schedule=FINE_STEPS, codebook_sizes=(32,) * 6, interpolate=True)
+
+
+def test_interpolation_never_reaches_across_a_region_boundary():
+    from smolncm.tokenizer.multiscale import expand_regions, shrink_regions
+
+    torch.manual_seed(0)
+    x = torch.randn(2, 24, 5)  # three regions of 8
+    changed = x.clone()
+    changed[:, 16:] += 1.0
+    for per_region in (1, 3, 6, 8):
+        small, small_changed = shrink_regions(x, per_region, 8), shrink_regions(changed, per_region, 8)
+        assert small.shape == (2, 3 * per_region, 5)
+        assert torch.equal(small[:, : 2 * per_region], small_changed[:, : 2 * per_region])
+        big, big_changed = expand_regions(small, per_region, 8), expand_regions(small_changed, per_region, 8)
+        assert big.shape == x.shape
+        assert torch.equal(big[:, :16], big_changed[:, :16])
+    # One position per token is the identity both ways, and whole divisors shrink by plain averaging.
+    assert torch.equal(shrink_regions(x, 8, 8), x) and torch.equal(expand_regions(x, 8, 8), x)
+    assert torch.allclose(shrink_regions(x, 2, 8), x.reshape(2, 6, 4, 5).mean(dim=2), atol=1e-6)
+
+
+def test_interpolating_tokenizer_keeps_regions_independent_and_learns(tiny_config):
+    from dataclasses import replace
+
+    torch.manual_seed(0)
+    config = replace(tiny_config, schedule=FINE_STEPS, codebook_sizes=(32,) * 6, interpolate=True,
+                     prequant_norm=True, tie_output=False, level_filter=True)
+    tokenizer = NCMTokenizer(config)
+    tokens = padded_answers(config, batch=16, regions=4, seed=1)
+    tokenizer.init_codebooks(tokens)
+    optimizer = torch.optim.AdamW(tokenizer.parameters(), lr=3e-3)
+    tokenizer.train()
+    for _ in range(150):
+        loss = tokenizer(tokens).loss
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    tokenizer.eval()
+    full = tokenizer.encode(tokens)
+    assert [ids.shape[1] for ids in full] == [4 * n for n in FINE_STEPS]
+    first_three = tokenizer.encode(tokens[:, : 3 * config.region_size])
+    for level, positions in enumerate(FINE_STEPS):
+        assert torch.equal(full[level][:, : 3 * positions], first_three[level]), f"level {level + 1}"
+    assert (tokenizer.decode(full).argmax(-1) == tokens).float().mean() > 0.9

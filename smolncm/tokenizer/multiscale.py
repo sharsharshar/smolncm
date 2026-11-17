@@ -5,6 +5,7 @@ K = codebook entries, N = number of points.
 """
 
 import torch
+import torch.nn.functional as F
 from torch import Tensor
 
 NEAREST_CHUNK = 32_768  # points per distance table in nearest()
@@ -24,6 +25,30 @@ def shrink(x: Tensor, group: int) -> Tensor:
 def expand(x: Tensor, group: int) -> Tensor:
     """Copy each position back over the `group` positions it covers: (B, n, d) -> (B, n * group, d)."""
     return x.repeat_interleave(group, dim=1)
+
+
+def shrink_regions(x: Tensor, per_region: int, region_size: int) -> Tensor:
+    """Area-average each region down to `per_region` positions: (B, L, d) -> (B, L // region_size * per_region, d).
+
+    Unlike shrink, per_region need not divide region_size, which allows gentle schedules such
+    as 8 -> 12 -> 16. Every region is resampled on its own, so codes stay region-local.
+    """
+    batch, length, dim = x.shape
+    regions = x.reshape(batch * (length // region_size), region_size, dim).transpose(1, 2)
+    return F.adaptive_avg_pool1d(regions, per_region).transpose(1, 2).reshape(batch, -1, dim)
+
+
+def expand_regions(x: Tensor, per_region: int, region_size: int) -> Tensor:
+    """Linear interpolation of each region's `per_region` positions back to region_size tokens.
+
+    The NCM authors' upsampling, run inside each region: at a region's edge it repeats the edge
+    position instead of blending with the neighbouring region.
+    """
+    batch, count, dim = x.shape
+    regions = x.reshape(batch * (count // per_region), per_region, dim).transpose(1, 2)
+    if per_region != region_size:
+        regions = F.interpolate(regions, size=region_size, mode="linear", align_corners=False)
+    return regions.transpose(1, 2).reshape(batch, -1, dim)
 
 
 def nearest(x: Tensor, codebook: Tensor) -> tuple[Tensor, Tensor]:

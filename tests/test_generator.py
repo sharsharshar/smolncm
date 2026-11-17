@@ -401,3 +401,28 @@ def test_training_canvases_match_the_canvases_generation_builds(tiny_config, tin
     for level in range(1, config.num_levels):
         expected = shrink(tok.quantizer.canvas_from_ids(ids[:level]), config.group_sizes[level])
         assert torch.allclose(inputs.canvases[level], expected, atol=1e-5)
+
+
+def test_generator_follows_an_interpolating_tokenizer(tiny_config):
+    # Schedule entries that do not divide the region: training canvases must still match
+    # generation's, positions must sit mid-span, and generation must run end to end.
+    from dataclasses import replace
+
+    tok_config = replace(tiny_config, schedule=(1, 2, 3, 4, 6, 8), codebook_sizes=(32,) * 6, interpolate=True,
+                         level_filter=True)
+    tok = NCMTokenizer(tok_config).eval()
+    tok.init_codebooks(padded_answers(tok_config, batch=16, regions=4, seed=0))
+    from smolncm.generator import GeneratorConfig
+
+    config = GeneratorConfig.for_tokenizer(tok_config, dim=32, layers=2, heads=4, kv_heads=2, ffn_dim=64)
+    batch = make_batch(config, true_regions=[3], canvas_regions=[3], prompt_lens=[2])
+    inputs = build_teacher_inputs(batch, tok, config, corrupt=False)
+    ids = tok.encode(batch.answer)
+    for level in range(1, config.num_levels):
+        expected = tok.quantizer.down(level, tok.quantizer.canvas_from_ids(ids[:level]))
+        assert inputs.canvases[level].shape[1] == 3 * config.schedule[level]
+        assert torch.allclose(inputs.canvases[level], expected, atol=1e-5)
+    layout = build_layout(torch.tensor([0]), 0, False, [(8 / 3, torch.ones(1, 3))])
+    assert torch.allclose(layout.positions[0], torch.tensor([5 / 6, 3.5, 37 / 6]))
+    result = generate(NCMGenerator(config).eval(), tok, [1, 2, 3], GenerationSettings(seed=0))
+    assert result.generator_passes == 1 + 1 + (config.num_levels - 1)

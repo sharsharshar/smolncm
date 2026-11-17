@@ -36,6 +36,10 @@ class TokenizerConfig:
     prequant_norm: bool = False
     tie_output: bool = True
     level_filter: bool = False
+    # Shrink by area averaging and expand by linear interpolation, both inside each region,
+    # instead of average and copy. Schedule entries then need not divide region_size, so
+    # resolution can grow in small steps (8 -> 12 -> 16) rather than doubling.
+    interpolate: bool = False
 
     def __post_init__(self) -> None:
         _validate(self)
@@ -67,8 +71,9 @@ def _validate(config: TokenizerConfig) -> None:
             f"the last level must have one position per token: schedule[-1]={schedule[-1]}, "
             f"region_size={config.region_size}"
         )
-    if any(config.region_size % positions for positions in schedule):
-        raise ValueError(f"every schedule entry must divide region_size={config.region_size}, got {schedule}")
+    if not config.interpolate and any(config.region_size % positions for positions in schedule):
+        raise ValueError(f"every schedule entry must divide region_size={config.region_size}, got {schedule}; "
+                         "only an interpolating tokenizer can use other entries")
     if len(config.codebook_sizes) != len(schedule):
         raise ValueError(
             f"need one codebook size per level: {len(config.codebook_sizes)} sizes for {len(schedule)} levels"

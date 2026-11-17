@@ -37,6 +37,7 @@ class NCMTokenizer(nn.Module):
             restart_every=config.restart_every,
             region_size=config.region_size,
             level_filter=config.level_filter,
+            schedule=config.schedule if config.interpolate else None,
         )
         # No learnable scale on purpose: distances to codebook entries are not scale-invariant.
         self.prequant = nn.LayerNorm(config.dim, elementwise_affine=False) if config.prequant_norm else None
