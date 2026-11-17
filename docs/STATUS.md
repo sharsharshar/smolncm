@@ -487,6 +487,12 @@ picking, and to 12% with three times the training. Not yet done: the level-sampl
 "finer steps"), speed for the 15-level schedule (the benchmark script does not take
 `--interpolate` yet), and any run at full size.
 
+`tok-interp2` finished at 10:43 Central (exit 0, instance terminated; no instance running, no
+launch loop running). 20-level interpolating tokenizer (steps of about 1.25 times), full 18,000
+steps: about 99.8% of tokens exact, 83% of whole sequences exact, against 99.84% / 87% for the
+15-level one at 18,360 steps. So the finer ramp reconstructs slightly worse at equal training,
+not better. No generator has been trained on it; that waits for the owner.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
