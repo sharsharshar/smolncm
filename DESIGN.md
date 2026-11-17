@@ -16,7 +16,9 @@ all of this gets learned in sft, since that's the only data with real question/a
 
 regions have to be independent, so trimming a region can't break the ones before it. that's why shrink is a plain average and expand is a plain copy. the paper's interpolation and smoothing blend neighbors together, so dropping a region would change the region before it.
 
-the rest is mostly the paper: 4 levels with 1, 2, 8, 32 positions per region, 4096 codes per level learned k-means style, nested dropout so early levels carry the big decisions, and a small decoder.
+update after the first runs: average and copy only allows 1, 2, 4, 8, 16 or 32 positions per region, so some level has to double or quadruple the resolution, and that's exactly where the generator lost the text (the positions under one parent all picked the same word). so shrink is now an area average and expand is linear interpolation, both still inside each region so regions stay independent (at a region's edge it repeats the edge position instead of blending into the neighbor). that lets the schedule climb in small steps: 1-2-3-4-6-8-12-16-24-32, then five more passes at 32, 15 levels. one full-resolution level only rebuilt about 77% of tokens, the extra passes take it to 99.8%. the 9-level copy version (1-2-8-32 and five more at 32) stays as the comparison.
+
+the rest is mostly the paper (the first design was 4 levels with 1, 2, 8, 32 positions per region): 4096 codes per level learned k-means style, nested dropout so early levels carry the big decisions, and a small decoder.
 
 codebooks don't start random. before training, each level runs k-means on real data (the first batch's residuals at that level, one level at a time, so each level clusters what the levels before it left over). the k-means is seeded with the k-means++ rule: new centers get picked with probability proportional to how far each point is from its nearest existing center, so badly covered areas get most of the picks without every pick chasing one outlier. it adds centers in 8 rounds instead of one at a time, since one at a time would mean 4096 passes over the data.
 
@@ -82,11 +84,11 @@ the tokenizer trains on a mix: 60% fineweb, 20% cosmopedia, 20% smol-smoltalk an
 
 tokenizer (each needs a retrain, run small):
 - region size: 16 / **32** / 64
-- schedule: **1-2-8-32** / 1-8-16-32 / 1-2-4-8-16-32
+- schedule: **1-2-3-4-6-8-12-16-24-32 + 5 more at 32** / 1-2-8-32 + 5 more at 32 / 1-2-8-32 / finer (20 levels)
 - decoder depth: **1** / 4 layers
 - nested dropout share: **50%**
 - dead-code threshold and restart rule: **weighted** / split the busiest
-- shrink/expand: **average + copy** / paper's smoothing (kept within regions)
+- shrink/expand: average + copy / **area average + linear interpolation, kept within regions**
 
 generator:
 - level-0 percentile: 50 / 60 / 70 / 80 (inference only)

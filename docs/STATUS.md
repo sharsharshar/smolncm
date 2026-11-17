@@ -493,6 +493,28 @@ steps: about 99.8% of tokens exact, 83% of whole sequences exact, against 99.84%
 15-level one at 18,360 steps. So the finer ramp reconstructs slightly worse at equal training,
 not better. No generator has been trained on it; that waits for the owner.
 
+### Owner decisions, 2026-11-17 12:00 Central, and what is running
+
+"let's go w your recommendations. keep on pushing and see if we can match the AR quality". So:
+the working schedule is the 15-level interpolating one (1-2-3-4-6-8-12-16-24-32x6); the
+interpolation choices are confirmed (linear at every level, edge position repeated at region
+boundaries); DESIGN.md is updated. Level sampling becomes the default only if it also helps on
+the 15-level model (CPU comparison running, scratchpad gi18x/dup4.log). The 20-level tokenizer
+gets one small generator as an ablation and is otherwise dropped.
+
+"Match AR" needs a number and a fair opponent. The existing AR (`runs/node-run-1/ar-sft`) has 30
+layers and about 10B tokens; our small generators have 8 layers and 150M tokens (two passes).
+Queued at 12:05 Central, each launch trying p5.4xlarge first:
+- `ar-small` (6-hour cap, about $11 at most): ROUGE-L on 200 validation questions for
+  `gen-interp18` against the full AR; then an 8-layer AR on the same 150M-token documents for the
+  same 18,000 steps and SFT; then the same benchmark against that small AR. Rebuilds
+  `data/ar/pretrain-150m` and keeps it in S3.
+- `gen-abl` (5-hour cap, about $9.30 at most): small generators (6,000 steps) on `same-9lv`
+  (separates "linear instead of copy" from "finer steps"; compare with 42% and 14% repeats) and
+  on `finer-20lv` (does a still finer ramp help; compare with 14%).
+Next after these: retrain the 15-level tokenizer for the full 30,000 steps (it stopped at
+18,360), then the generator pushes that the benchmark points to.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
