@@ -343,6 +343,12 @@ small generator is not saturated but scale alone moves slowly. Its samples still
 45% of words by a quick recount, against 53%), but they were generated on the mismatched canvas,
 so that number says little.
 
+`tok-curve-b` 7-level tokenizer (1-2-8-32-32-32-32, final recipe, 30,000 steps, done about
+22:50 Central): 99.78% of tokens exact, 82% of whole sequences exact. The curve is now 5 levels
+pending / 6 levels 99.55% (67%) / 7 levels 99.78% (82%) / 8 levels 99.86% (88%) / 9 levels
+99.88% (90%) / 11 levels 99.90% (91%): each level past 8 buys almost nothing, 7 costs a visible
+share of fully exact answers.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
