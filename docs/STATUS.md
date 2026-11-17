@@ -515,6 +515,15 @@ Queued at 12:05 Central, each launch trying p5.4xlarge first:
 Next after these: retrain the 15-level tokenizer for the full 30,000 steps (it stopped at
 18,360), then the generator pushes that the benchmark points to.
 
+- Level sampling on the 15-level model (`gen-interp18`, CPU, 20 questions; adjacent repeated
+  tokens / 1-gram F1 / 2-gram F1): default 16.6% / 27.5 / 8.2; first full-resolution level at
+  0.7: 15.6% / 27.5 / 8.2; at 1.0: 14.2% / 27.8 / 8.1. In words: with the fine ramp there is
+  little left for sampling to fix, so the default stays greedy. Word pairs in common with the
+  reference are now 8% against 4 to 5% on the 9-level model: the text is closer to the
+  reference, not just less repetitive.
+- 13:52 Central: the `ar-small` and `gen-abl` launch loops had died at 12:10 with a session
+  restart (the AWS proxy went away with it), so nothing ran for 1 hour 40 minutes. Relaunching.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
