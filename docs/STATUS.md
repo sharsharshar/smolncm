@@ -560,6 +560,16 @@ Queued at 15:30 Central (no L40S capacity at 15:28; loops retrying; H100 tried f
   budget problem. If it helps, the small AR gets the same longer SFT for a fair comparison.
 - `gen-abl` (the 9-level interpolating control and the 20-level ablation) waits behind these.
 
+17:40 Central, 2026-11-17. No L40S (g6e.xlarge or g6e.2xlarge) or H100 capacity in any zone
+from 15:14 on. `ar-small2` ran on an A10G (g5.xlarge, 24 GB, about $1 per hour) at 17:22 and
+failed the same way as before: the out-of-memory was not the eval batch setting but a bug. AR
+SFT evaluation sized batches by answer length while padding every row to the longest question
+plus answer, so one 1,000-token question next to 256 short answers asked for 24 to 48 GB of
+logits. Fixed in `2de9364` (batches bounded by padded size, test added). `ar-small3` (same job
+with the fix, 2-hour cap, about $2 at most) started at 17:32 on an A10G and resumes SFT from
+step 1,000. `gen-sftlong` is still waiting for an L40S. Background launch loops only survive
+while a turn is active, so launches are retried at each check-in.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
