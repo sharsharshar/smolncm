@@ -466,6 +466,27 @@ Overnight results, 2026-11-17:
   times, 1-2-3-4-5-6-8-10-12-14-16-20-24-28-32x6, 18,000 steps to match `fine-15lv`, to see
   whether still finer steps keep helping. Night spend so far about $16 by my estimate.
 
+- **`gen-interp18` (finished 09:49 Central, exit 0, instance terminated): three times the training
+  on the 15-level interpolating tokenizer.** Repeated words 12% (6,000 steps: 14%; 9-level copy
+  schedule: 42%; AR 0.1%; same counter). Teacher-forced accuracy by level after SFT: 16 / 16 / 14
+  / 18 / 24 / 29 / 35 / 53 / 53 / 78 / 57 / 48 / 40 / 36 / 31%, up 2 to 5 points per level. The
+  text is the best so far and has whole clauses that read: "I hope you're doing well ... I
+  appreciate your insights on your educational class", "One notable way to approach this
+  approach is to cultivate a mystical complexity". It still doubles short words ("I've've",
+  "been been", "sure sure") and drifts off topic, so it is not yet at AR's level.
+- `tok-interp2` (20 levels) was at 99.79% of tokens and 83% of sequences at step 15,000 of
+  18,000 at 10:21 Central. The owner asked why 20 levels; no generator will be trained on it
+  without the owner's say.
+
+Morning summary of the night (2026-11-17, 10:25 Central), about $30 of L40S time by my estimate:
+the canvas bug was real but minor (47% to 42% repeats); corrective targets did nothing; sampling
+only the first full-resolution level cuts repeats to 9% on the 9-level model without losing
+overlap; finer schedule steps through interpolation cut repeats from 42% to 14% with greedy
+picking, and to 12% with three times the training. Not yet done: the level-sampling trick on the
+15-level model, a generator on the 9-level interpolating control (to separate "linear" from
+"finer steps"), speed for the 15-level schedule (the benchmark script does not take
+`--interpolate` yet), and any run at full size.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
