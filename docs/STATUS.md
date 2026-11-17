@@ -460,7 +460,7 @@ Overnight results, 2026-11-17:
   as the copy tokenizer (99.88% / 90%). So interpolation costs nothing on reconstruction, and
   the generator gain above comes from the finer steps (not yet separated from "linear instead of
   copy" on the generator side: no generator was trained on `same-9lv`).
-- Launched at 05:25 Central, following the plan (corrective targets dropped as a negative):
+- Queued at 05:25 Central (no L40S capacity at first), following the plan (corrective targets dropped as a negative):
   `gen-interp18` (6-hour cap, about $11 at most): the same generator for 18,000 steps.
   `tok-interp2` (5-hour cap, about $9.30 at most): a 20-level tokenizer with steps of about 1.25
   times, 1-2-3-4-5-6-8-10-12-14-16-20-24-28-32x6, 18,000 steps to match `fine-15lv`, to see
