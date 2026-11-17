@@ -230,6 +230,38 @@ steps to match `gen-small`; then the plain 9-level generator for 18,000 steps to
 repeats fall with training alone. The slot sticker is an ablation, not a design change, until the
 owner adopts it.
 
+Slot sticker result (`gen-slot`, first variant, 19:52 Central): no help. 60% of sampled words
+repeat the word before (plain: 53%), teacher-forced accuracy by level is unchanged (15 / 14 / 15
+/ 40 / 63 / 50 / 38 / 32 / 29%). So the repeats are not caused by positions receiving identical
+inputs; that hypothesis is wrong.
+
+What is left, and it fits all four small runs: positions inside a level are chosen independently.
+Given the coarse codes the model knows a word such as "you" belongs somewhere in a group of four
+positions but not exactly where, so each position separately picks it. Sampling swaps the
+repeats for unrelated words, which is the same uncertainty showing differently. This is the
+standard weakness of writing many tokens in parallel, and it bites wherever one level adds a lot
+of information at once: in the 9-level tokenizer the first full-resolution level takes decodable
+tokens from 36% to 84% in one step. The later levels cannot repair it because they are small
+residual corrections. Every schedule we can express has this shape, since copy-expansion inside a
+32-token region only allows 1, 2, 4, 8, 16 or 32 positions, so each step doubles or quadruples.
+The authors' schedules grow a few positions at a time (1, 4, 9, 16, ... up to 1,024), which our
+shrink and expand cannot do.
+
+Still running: the plain 9-level generator for 18,000 steps (`gen-slot`, second variant), to see
+whether repeats fall with three times the training. The first run's 30-layer generator on about
+five times more text had the same symptom ("that that that"), so scale alone is not expected to
+cure it.
+
+Options for the owner, none started:
+1. Finer steps. Replace average-and-copy with interpolation kept inside each region (already on
+   the DESIGN.md ablation list as "paper's smoothing (kept within regions)"), which allows
+   schedules such as 1-2-3-4-6-8-12-16-24-32 where no level adds much. Needs new tokenizer and
+   generator code and a tokenizer retrain. More levels, so slower per answer, though the early
+   levels are small.
+2. Full-resolution passes that can re-decide words after seeing their neighbours' picks
+   (mask-predict style). A new mechanism, not in the design.
+3. Scale only: train the full 30-layer generator on far more text and see. Needs H100s.
+
 A caution on the true-codes table: exact-token scores from a generative model are low by nature
 (AR also predicts well under half of next tokens), so the repeated-word rate and how the samples
 read are the better signals.
@@ -242,7 +274,8 @@ Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `tok-curve-a` finished at 18:44 (exit 0, instance terminated). On the final recipe: 6 levels
   99.55%, 8 levels 99.86%, 9 levels 99.88%, 11 levels 99.90%. Eight is the knee: three more
   levels buy 0.04 points, two fewer cost 0.31 (about three times the wrong tokens).
-- `gen-slot` (running since 18:43 on an L40S): described above.
+- `gen-slot` (running since 18:43 on an L40S): slot-sticker variant done, 18,000-step plain
+  variant in progress.
 - `tok-curve-b` (launching since 19:21): corrected compiled speed benchmark, then 7- and 5-level
   tokenizers.
 
