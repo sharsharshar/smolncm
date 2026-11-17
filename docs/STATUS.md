@@ -233,9 +233,12 @@ A caution on the true-codes table: exact-token scores from a generative model ar
 read are the better signals.
 
 Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
-- `gen-gentle` (running): 16-level variant still training.
+- `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
+  pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
+  there is no 16-level generator result. Not rerun, since the 10-level result showed no gain;
+  a rerun needs 8,192 tokens per batch.
 - `tok-curve-a` (running): 8-level tokenizer finished at 99.86%; 6-level in progress.
-- `gen-slot` (waiting for a GPU): described above.
+- `gen-slot` (running since 18:43 on an L40S): described above.
 - `tok-curve-b` (held): corrected compiled speed benchmark, then 7- and 5-level tokenizers.
 
 Decision for the owner is deferred until `gen-slot` reports: the schedule cannot be chosen for
