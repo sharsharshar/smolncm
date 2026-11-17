@@ -212,17 +212,34 @@ parameters, 98M pretraining tokens then 1,500 SFT steps, on the 9-level tokenize
   a token, so more capacity may not be enough. The NCM authors avoid this with many gradual
   levels (their OpenWebText schedule grows by a few positions per level).
 
-Running or queued at 16:35 Central (each launch tries p5.4xlarge first):
-- `gen-gentle` (waiting for a GPU): the same small generator on two gentler tokenizers already in
-  S3, 10 levels (1-2-4-8-16-16 then four 32s) and 16 levels, to see whether smaller steps raise
-  the 26%. Also saves the text tokenizer to `runs/gen-gentle/cosmo2-tokenizer.json`.
-- `tok-curve-a` (running): 8- and 6-level tokenizers for the accuracy-versus-levels curve.
-- `tok-curve-b` (held): corrected compiled speed benchmark, then 7- and 5-level tokenizers. Held
-  because the curve only matters if the full-resolution-only schedules can be generated at all.
+Gentle schedule, first result (job `gen-gentle`, 10-level variant, 18:20 Central; same small
+generator on the 10-level tokenizer 1-2-4-8-16-16 then four 32s): no better. 56% of sampled words
+repeat the word before (9 levels: 53%), now in runs of 8 to 16 ("eyes eyes eyes ..."). The
+true-codes diagnostic shows the same shape: given the first four true levels the generator ends
+at 19.5% of tokens exact where the tokenizer alone gives 33.8%, given five 58.0% against 60.8%.
+At no level does the generator add to what it was handed. So smaller steps alone are not the
+fix at this model size, and the earlier reading (the 8-to-32 step is the problem) was too narrow.
 
-Decision for the owner once `gen-gentle` reports: the schedule. The 9-level choice optimized
-reconstruction and speed; the generator result says the step from 8 to 32 positions is the
-problem, which pulls towards more, smaller steps and so towards more passes.
+What the two runs have in common: repeat runs as long as the copy-expansion factor. Copy-expansion
+hands every position under one parent code the same input vector, and only rotary positions tell
+them apart. Next test (`gen-slot`, queued): the 9-level generator with a learned vector per slot
+in the region added to its inputs (`--slot-sticker`, off by default, commit `262636c`), 6,000
+steps to match `gen-small`; then the plain 9-level generator for 18,000 steps to see whether
+repeats fall with training alone. The slot sticker is an ablation, not a design change, until the
+owner adopts it.
+
+A caution on the true-codes table: exact-token scores from a generative model are low by nature
+(AR also predicts well under half of next tokens), so the repeated-word rate and how the samples
+read are the better signals.
+
+Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
+- `gen-gentle` (running): 16-level variant still training.
+- `tok-curve-a` (running): 8-level tokenizer finished at 99.86%; 6-level in progress.
+- `gen-slot` (waiting for a GPU): described above.
+- `tok-curve-b` (held): corrected compiled speed benchmark, then 7- and 5-level tokenizers.
+
+Decision for the owner is deferred until `gen-slot` reports: the schedule cannot be chosen for
+the generator until some small generator writes non-repeating text.
 
 Spend so far is roughly $20 to $25 of L40S time (about 11 instance hours at about $1.90 to $2.24
 per hour, prices from memory); the cloud key cannot read billing, so check the console for the real figure.
