@@ -32,6 +32,7 @@ def main() -> None:
     parser.add_argument("--eval-every", type=int, default=defaults.eval_every)
     parser.add_argument("--eval-tokens-per-batch", type=int, default=defaults.eval_tokens_per_batch)
     parser.add_argument("--layers", type=int, default=None, help="override depth, for quick local runs only")
+    parser.add_argument("--slot-sticker", action="store_true", help="ablation: learned slot-in-region vector per level")
     parser.add_argument("--attention", choices=("auto", "sdpa", "flex"), default=defaults.attention)
     parser.add_argument("--compile", action="store_true", help="torch.compile (decided by the runbook's timing run)")
     parser.add_argument("--deadline", type=float, default=None, help="unix time to checkpoint, evaluate and stop")
@@ -48,7 +49,10 @@ def main() -> None:
         eval_tokens_per_batch=args.eval_tokens_per_batch, attention=args.attention, compile=args.compile,
         deadline=args.deadline, checkpoint_every=args.checkpoint_every, resume=not args.no_resume,
     )
-    overrides = {"layers": args.layers} if args.layers else None
+    overrides = {"layers": args.layers} if args.layers else {}
+    if args.slot_sticker:
+        overrides["slot_sticker"] = True
+    overrides = overrides or None
     metrics = train_generator(
         train_config, args.tokenizer, args.data or Path("data/generator") / args.stage,
         args.out or Path("checkpoints") / f"generator-{args.stage}", args.device, args.init_from, overrides,

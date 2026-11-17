@@ -335,6 +335,24 @@ def test_loss_weighting_by_code_counts_every_code_once(tiny_generator_config, to
     assert abs(float(by_level.total) - sum(float(x) for x in by_level.levels) / 4) < 1e-5
 
 
+def test_slot_sticker_separates_positions_that_share_a_parent_code(tiny_generator_config):
+    from dataclasses import replace
+
+    def spread(config):
+        torch.manual_seed(0)
+        model = NCMGenerator(config).eval()
+        # Level 3 has 4 positions per region; give all of them the same canvas vector, as
+        # copy-expansion does under one parent code, and no question to measure distance from.
+        canvas = torch.randn(1, 1, config.canvas_dim).expand(1, 4, -1)
+        valid = torch.ones(1, 4, dtype=torch.bool)
+        with torch.no_grad():
+            piece = model._answer_inputs([LevelBlock(2, canvas, valid)], False, 1)[0]
+        return float((piece[0, 0] - piece[0, 1]).abs().max())
+
+    assert spread(tiny_generator_config) == 0.0
+    assert spread(replace(tiny_generator_config, slot_sticker=True)) > 0.0
+
+
 def test_region_sticker_separates_regions_without_a_start_token(tiny_generator_config):
     from dataclasses import replace
 

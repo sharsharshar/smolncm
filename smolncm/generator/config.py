@@ -34,6 +34,10 @@ class GeneratorConfig:
     loss_weighting: str = "level"
     # Ablation (fix B): also add a learned "which region" vector to every canvas position.
     region_sticker: bool = False
+    # Ablation: add a learned "which slot inside its region" vector to every canvas position, one
+    # per slot per level. Copy-expansion gives every position under one parent code the same
+    # input, and rotary positions alone separate them only weakly.
+    slot_sticker: bool = False
 
     def __post_init__(self) -> None:
         _validate(self)

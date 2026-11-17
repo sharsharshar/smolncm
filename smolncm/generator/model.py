@@ -48,6 +48,8 @@ class NCMGenerator(nn.Module):
         # input of its own, so its sticker is the whole input at that position.
         self.stickers = nn.Embedding(config.num_levels + 2, config.dim)
         self.region_stickers = nn.Embedding(config.max_regions, config.dim) if config.region_sticker else None
+        # One row per (level, slot): level k's slots start at the sum of the earlier levels' sizes.
+        self.slot_stickers = nn.Embedding(sum(config.schedule), config.dim) if config.slot_sticker else None
         self.layers = nn.ModuleList(
             TransformerLayer(config.dim, config.heads, config.kv_heads, config.ffn_dim, config.norm_eps)
             for _ in range(config.layers)
@@ -125,6 +127,10 @@ class NCMGenerator(nn.Module):
                 per_region = self.config.schedule[block.level]
                 region = torch.arange(block.canvas.shape[1], device=piece.device) // per_region
                 piece = piece + self.region_stickers(region.clamp(max=self.config.max_regions - 1))
+            if self.slot_stickers is not None:
+                per_region = self.config.schedule[block.level]
+                slot = torch.arange(block.canvas.shape[1], device=piece.device) % per_region
+                piece = piece + self.slot_stickers(slot + sum(self.config.schedule[: block.level]))
             pieces.append(piece)
         return pieces
 
