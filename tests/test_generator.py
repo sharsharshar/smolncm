@@ -383,3 +383,21 @@ def test_flex_training_step_on_gpu_matches_dense(tiny_generator_config, tokenize
         grads[attention] = torch.cat([p.grad.flatten() for p in model.parameters() if p.grad is not None])
     assert abs(losses["sdpa"] - losses["flex"]) < 1e-3
     assert torch.allclose(grads["sdpa"], grads["flex"], atol=1e-3)
+
+
+def test_training_canvases_match_the_canvases_generation_builds(tiny_config, tiny_generator_config):
+    # With the level filter on, generation rebuilds the canvas through the filter. Training has to
+    # feed the same canvas, or the generator meets inputs at inference it never saw.
+    from dataclasses import replace
+
+    from smolncm.tokenizer.multiscale import shrink
+
+    tok = NCMTokenizer(replace(tiny_config, level_filter=True)).eval()
+    tok.init_codebooks(padded_answers(tok.config, batch=16, regions=4, seed=0))
+    config = tiny_generator_config
+    batch = make_batch(config, true_regions=[3], canvas_regions=[3], prompt_lens=[2])
+    inputs = build_teacher_inputs(batch, tok, config, corrupt=False)
+    ids = tok.encode(batch.answer)
+    for level in range(1, config.num_levels):
+        expected = shrink(tok.quantizer.canvas_from_ids(ids[:level]), config.group_sizes[level])
+        assert torch.allclose(inputs.canvases[level], expected, atol=1e-5)

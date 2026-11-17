@@ -68,7 +68,11 @@ def build_teacher_inputs(
         if level < config.num_levels - 1:
             rate = config.corruption[level] if corrupt else 0.0
             fed = _corrupt(ids[level], rate, config.codebook_sizes[level], generator)
-            canvas = canvas + expand(F.embedding(fed, tokenizer.quantizer.codebook(level)), group)
+            # Through the level filter and in full precision, exactly as canvas_from_ids does at
+            # inference. Plain copies here made training canvases differ from generation's.
+            with torch.autocast(device_type=canvas.device.type, enabled=False):
+                copies = expand(F.embedding(fed, tokenizer.quantizer.codebook(level)), group)
+                canvas = canvas + tokenizer.quantizer.shape(level, copies)
     level0 = torch.where(batch.length_labeled, batch.true_regions - 1, IGNORE)
     return TeacherInputs(tuple(canvases), tuple(valid), tuple(labels), level0)
 
