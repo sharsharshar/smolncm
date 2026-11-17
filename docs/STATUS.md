@@ -425,6 +425,27 @@ Overnight results, 2026-11-17:
   on `fine-15lv`, 6,000 steps at 16,384 tokens per batch, or 12,000 steps at 8,192 if that does
   not fit (same tokens). No L40S capacity at 04:26.
 
+- Sampling comparison (CPU, 20 validation questions, adjacent repeated tokens / 1-gram F1 /
+  2-gram F1 against the reference; references repeat 1.5%):
+
+  | Setting | plain `gen-fix` | corrective `gen-corr` |
+  |---|---|---|
+  | default (level 4 greedy) | 52.9% / 24.0 / 4.9 | 58.7% / 23.9 / 4.4 |
+  | level 4 at temperature 0.7, later levels greedy | 22.0% / 27.1 / 5.4 | 24.5% / 26.3 / 4.1 |
+  | level 4 at temperature 1.0, later levels greedy | 9.3% / 26.7 / 3.9 | 11.3% / 26.9 / 3.2 |
+
+  In words: sampling only level 4 breaks most of the ties (53% of tokens repeated down to 9%)
+  without losing word overlap with the reference; the earlier finding that sampling halves
+  overlap came from sampling every level. Corrective targets are no better than plain in any
+  row, so that ablation is a negative result and stays off. Word pairs in common with the
+  reference stay at 3 to 5%, so the text is less repetitive but still not coherent: level 4
+  chooses each word on its own. A level-4 temperature near 0.7 to 1.0 is a free improvement to
+  the default (inference only; an owner decision, since the design says "pick in the many
+  positions").
+- `tok-interp` `same-9lv` (9-level schedule with interpolation) at step 18,000 of 30,000: 99.86%
+  of tokens, 89% of sequences, level with the copy tokenizer. Still training.
+- `gen-interp` started at 04:33 Central on an L40S; 16,384 tokens per batch fits.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
