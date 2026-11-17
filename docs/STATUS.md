@@ -360,6 +360,50 @@ that, and returns shrink quickly after the fifth (8 levels).
 `gen-fix` started at 23:24 Central on an L40S. `tok-interp` had no capacity at 00:27 (no
 g6e.xlarge or p5.4xlarge in any zone); its loop keeps trying.
 
+### Fixed-canvas rerun (`gen-fix`, finished 00:29 Central 2026-11-17, exit 0): the bug was not the main cause
+
+Same small 9-level generator as `gen-small`, only the canvas fix changed. Repeated words in 20
+sampled answers: 42% against 47% before the fix (one counter for both; the earlier 53% used a
+different count; AR 0.1% on this counter). Teacher-forced accuracy by level is unchanged (15 / 14
+/ 14 / 39 / 62 / 51 / 38 / 30 / 27%). The answers are still unreadable ("students students
+students students and and and and").
+
+True-codes diagnostic on the fixed model (40 validation answers, CPU, padding counted): given k
+true levels, the generator finishes and the tokenizer decodes.
+
+| true levels given | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|---|
+| tokens exact, generator finishes | 9.0 | 11.4 | 13.7 | 35.1 | 83.2 | 93.6 | 96.4 |
+| tokens exact, tokenizer alone on k levels | - | 13.7 | 16.1 | 36.2 | 83.5 | 94.8 | 98.8 |
+| adjacent repeated tokens | 87 | 82 | 76 | 50 | 7 | 7 | 7 |
+
+In words: with the fix the generator's fine levels no longer make things worse (35.1 against 36.2
+from three true levels; it was 26.4 with the bug), but they add nothing either. Everything is
+lost at level 4, the first full-resolution level (8 to 32 positions per region). Decoding a
+canvas that stops at level 3 gives the same word four times per block by construction, and the
+generator's level 4 does not break that tie: its four positions under one parent see the same
+input and each greedily picks the same most likely code. Give it the true level 4 and repeats
+fall to 7% and 83% of tokens are right.
+
+Owner decisions (00:35 Central): stay on the 9-level tokenizer; push on the generator side
+overnight with autonomous experiments, as the night before.
+
+Overnight plan (each launch tries p5.4xlarge first; small runs are about 70 minutes, about $2.30
+each on an L40S; stop and summarise if the night passes about $40):
+1. `gen-corr` (queued 00:42, 3-hour cap): corrective targets (`--corrective-targets`, commit
+   `5314d50`, off by default). Later levels are graded on the code that best repairs the canvas
+   they were given instead of the true code, which in a residual sum cannot undo an earlier
+   mistake. This departs from the design note "the target should stay the true code", so it is
+   an ablation for the owner to accept or drop. Read it two ways: default temperatures, and
+   level 4 sampled (to break the tie) with later levels greedy (to repair).
+2. `tok-interp` (running since 00:30, 5-hour cap), then `gen-interp` on the 15-level
+   interpolating tokenizer: no level grows resolution by more than 1.5 times.
+3. Whichever of 1 and 2 cuts repeats most gets combined with the other and with three times the
+   training (18,000 steps).
+4. If neither moves repeats by more than a few points, stop launching: the remaining idea
+   (re-deciding positions inside a level after seeing neighbours' picks) is a new mechanism and
+   waits for the owner.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
