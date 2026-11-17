@@ -446,6 +446,26 @@ Overnight results, 2026-11-17:
   of tokens, 89% of sequences, level with the copy tokenizer. Still training.
 - `gen-interp` started at 04:33 Central on an L40S; 16,384 tokens per batch fits.
 
+- **`gen-interp` (finished 05:14 Central, exit 0, instance terminated): finer steps help a lot.**
+  Plain small generator on the 15-level interpolating tokenizer, same data and steps as
+  `gen-fix`, default temperatures (every full-resolution level greedy). Repeated words: 14%
+  against 42% for the 9-level copy schedule (same counter). The text now has readable stretches:
+  "Hope you you're doing well. I'm'm interested insights on your impact ... I appreciate your
+  student deadlines." Still wrong: long runs of one fragment ("I'm'm'm'm'm'm") and no real
+  sentence-level sense. Teacher-forced accuracy by level after SFT: 16 / 14 / 13 / 16 / 22 / 26 /
+  32 / 49 / 48 / 74 / 53 / 43 / 35 / 32 / 27%. Sixteen passes per answer instead of ten.
+  Gaps to disclose: its tokenizer had 18,360 of 30,000 steps; one run, one seed; 20 questions.
+- `tok-interp` finished at 05:06 Central (exit 0, instance terminated). `same-9lv` (9-level
+  schedule with interpolation, full 30,000 steps): 99.89% of tokens, 90% of sequences, the same
+  as the copy tokenizer (99.88% / 90%). So interpolation costs nothing on reconstruction, and
+  the generator gain above comes from the finer steps (not yet separated from "linear instead of
+  copy" on the generator side: no generator was trained on `same-9lv`).
+- Launched at 05:25 Central, following the plan (corrective targets dropped as a negative):
+  `gen-interp18` (6-hour cap, about $11 at most): the same generator for 18,000 steps.
+  `tok-interp2` (5-hour cap, about $9.30 at most): a 20-level tokenizer with steps of about 1.25
+  times, 1-2-3-4-5-6-8-10-12-14-16-20-24-28-32x6, 18,000 steps to match `fine-15lv`, to see
+  whether still finer steps keep helping. Night spend so far about $16 by my estimate.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
