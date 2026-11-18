@@ -633,6 +633,20 @@ tokens for a 19-token reference), and doubled words remain.
 `gen-abl`, and none was free); retried at each check-in. `gen-abl` is at step 5,500 of 6,000 on
 its first variant.
 
+`gen-abl` finished at 20:33 Central (exit 0, instance terminated, about 1.1 hours, about $2).
+- 9-level schedule with interpolation (`same-9lv`, 6,000 steps): 49% of words repeat the one
+  before, against 42% for the 9-level copy schedule and 14% for the 15-level fine ramp (same
+  counter, same data and steps). Accuracy by level 15 / 13 / 13 / 37 / 57 / 48 / 35 / 28 / 24%.
+  Sample: "I hope're're well well well well I I I I I'm feedback at at at at". In words: linear
+  interpolation by itself does nothing for the generator; the whole gain comes from growing
+  resolution in small steps. This is the clean ablation for the paper.
+- 20-level schedule (`finer-20lv`): did not train. Pretraining ran out of GPU memory at 16,384
+  tokens per batch. Not rerun: its tokenizer reconstructs slightly worse than the 15-level one,
+  it needs half the batch, and the owner questioned it. Dropped unless the owner wants it.
+
+`ar-sftlong` started at 20:55 Central on an A10G (g5.xlarge, about $1 per hour, 3-hour cap): the
+small AR with the 12,000-step SFT, then the benchmark against the long-SFT NCM.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
