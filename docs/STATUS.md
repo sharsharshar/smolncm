@@ -597,6 +597,12 @@ whole 8-vCPU G quota, about $2.24 per hour, 4-hour cap, about $9 at most), so jo
 time until it ends. Next in line: `ar-sftlong` (the small AR with the same 6,000-step SFT, then
 the benchmark against the `gen-sftlong` model; 3-hour cap, about $6 at most), then `gen-abl`.
 
+18:25 Central, 2026-11-17. `gen-sftlong` failed within four minutes of starting (about $0.20):
+NCM SFT does not fit 16,384 tokens per batch on an L40S with 15 levels (out of memory). Relaunched
+as `gen-sftlong2` at 18:25 on a g6e.xlarge: 12,000 steps at 8,192 tokens, the same 98M SFT tokens
+(5-hour cap, about $9.30 at most). `ar-sftlong` is changed to the same 12,000 steps at 8,192 and
+runs once `gen-sftlong2` has produced its generator. `gen-abl` takes the other slot when one is free.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
