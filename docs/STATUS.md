@@ -679,6 +679,19 @@ the same 600M (about $7) for a fair pair; if it does not, the gap is in the gene
 (independent choices inside a level), which needs the owner's decision on a new mechanism.
 Spend since 12:00 Central 2026-11-17: about $11 by my estimate before this job.
 
+Owner decision, 2026-11-18 16:35 Central: skip the 600M-token run and go straight to the
+mechanism question. `gen-600m` never launched (no L40S or H100 capacity in us-east-1 from 21:55
+on 2026-11-17 to 16:30 on 2026-11-18, about 18.5 hours), so it cost nothing; its launch retries
+are stopped and the hourly check-in is off. No instance is running. Spend since 12:00 Central on
+2026-11-17: about $11 by my estimate.
+
+The mechanism question, for the owner: every position inside a level is chosen at once from
+its own distribution, so neighbours cannot coordinate. That is where the doubled words (12%) and
+the remaining gap to the same-size AR (0.188 against 0.250 ROUGE-L) come from. Options put to
+the owner: (1) two-step levels, half the positions first, then the other half seeing those
+picks; (2) confidence-based re-deciding over a few rounds (mask-predict); (3) no change to the
+generator, train NCM's SFT on answers written by the AR model (distillation).
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
