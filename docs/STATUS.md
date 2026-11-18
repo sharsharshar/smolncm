@@ -603,6 +603,36 @@ as `gen-sftlong2` at 18:25 on a g6e.xlarge: 12,000 steps at 8,192 tokens, the sa
 (5-hour cap, about $9.30 at most). `ar-sftlong` is changed to the same 12,000 steps at 8,192 and
 runs once `gen-sftlong2` has produced its generator. `gen-abl` takes the other slot when one is free.
 
+### Longer SFT (job `gen-sftlong2`, finished 20:29 Central 2026-11-17, exit 0, instance terminated)
+
+Same pretrained 15-level generator as before; SFT for 12,000 steps at 8,192 tokens (98M tokens)
+instead of 1,500 (12M). Same 200 questions, against the full AR, on an L40S.
+
+| | ROUGE-L | answer length / reference | length guess within 1 region | seconds per answer |
+|---|---|---|---|---|
+| NCM small, short SFT | 0.157 | 2.8x | 43% | 0.14 |
+| NCM small, long SFT | 0.189 | 1.5x | 51% | 0.14 |
+| AR full (ceiling) | 0.287 | 1.06x | - | 5.09 |
+| AR small, short SFT (A10G run) | 0.176 | 5.6x | - | 3.00 |
+
+By reference length, NCM long SFT / AR full: 1 region 0.17 / 0.58 (92 tokens written for a
+19-token reference; was 169); 2-4 regions 0.17 / 0.27; 5-8 regions 0.21 / 0.31; 9-16 regions
+0.18 / 0.25. Repeated words 11.5% (12% before). Teacher-forced accuracy by level: 21 / 18 / 19 /
+21 / 28 / 33 / 39 / 57 / 56 / 79 / 59 / 50 / 42 / 38 / 33%, up 2 to 5 points at every level.
+Sample: "Hi Emily, I hope you're well. I'm ... a student at at Lincoln High School. I'm
+considering considering my high school ... curriculum. ... Let me me know if you're
+interested. Best regards,".
+
+In words: eight times the SFT lifts NCM's overlap with the reference by a fifth, mostly by
+fixing length (answers 1.5 times too long instead of 2.8) and it also sharpens every level. NCM
+with the long SFT is now above the small AR with the short SFT, but that is not a fair pair: the
+small AR gets the same long SFT in `ar-sftlong`. Short answers are still the weak spot (92
+tokens for a 19-token reference), and doubled words remain.
+
+`ar-sftlong` could not launch at 20:35 (only one more g6e.xlarge fits the quota next to
+`gen-abl`, and none was free); retried at each check-in. `gen-abl` is at step 5,500 of 6,000 on
+its first variant.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
