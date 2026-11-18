@@ -647,6 +647,38 @@ its first variant.
 `ar-sftlong` started at 20:55 Central on an A10G (g5.xlarge, about $1 per hour, 3-hour cap): the
 small AR with the 12,000-step SFT, then the benchmark against the long-SFT NCM.
 
+### The fair comparison with the long SFT (job `ar-sftlong`, finished 21:41 Central, exit 0, instance terminated)
+
+Both models: 8 layers, the same 150M-token documents for 18,000 pretraining steps, the same SFT
+of 12,000 steps at 8,192 tokens (98M tokens). Same 200 questions, timed on an A10G.
+
+| | ROUGE-L | answer length / reference | seconds per answer | passes |
+|---|---|---|---|---|
+| NCM small (15-level) | 0.188 | 1.5x | 0.16 | 16 |
+| AR small | 0.250 | 3.9x | 2.28 | 290 |
+| AR full, first run (ceiling, L40S) | 0.287 | 1.06x | 5.09 | 227 |
+
+By reference length, NCM / AR small: 1 region 0.17 / 0.37; 2-4 regions 0.17 / 0.27; 5-8 regions
+0.21 / 0.27; 9-16 regions 0.18 / 0.22.
+
+In words: the longer SFT helped the AR more than NCM (0.176 to 0.250 against 0.157 to 0.188), so
+at equal size, data and SFT NCM is now at 75% of AR's overlap with the reference, not 89%, while
+answering 14 times faster. The earlier "89%" came from a starved SFT that hid AR's advantage.
+The gap is now at every length, so it is wording as well as length: NCM still doubles words and
+drifts. The small AR is already close to the full AR (0.250 against 0.287), so on this benchmark
+model size and data matter less than SFT budget. One run each, one seed.
+
+Next push, launched under the owner's "keep pushing" (flagged for review): more pretraining
+text for NCM, the stage where it is thinnest (150M tokens seen twice). Job `gen-600m` (14-hour
+cap, about $26 at most on an L40S): rebuild 600M tokens of pretraining pairs
+(`data/generator/pretrain-600m`, kept in S3), train the same 8-layer 15-level generator for one
+pass (36,000 steps at 16,384 tokens), the long SFT, samples, and the benchmark against the
+long-SFT small AR. I had said about 1B tokens; at the measured 19,500 tokens per second that
+would take 14 hours of pretraining alone, so it is 600M. If it narrows the gap the small AR gets
+the same 600M (about $7) for a fair pair; if it does not, the gap is in the generation method
+(independent choices inside a level), which needs the owner's decision on a new mechanism.
+Spend since 12:00 Central 2026-11-17: about $11 by my estimate before this job.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
