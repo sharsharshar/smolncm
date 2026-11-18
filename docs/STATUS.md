@@ -570,6 +570,33 @@ with the fix, 2-hour cap, about $2 at most) started at 17:32 on an A10G and resu
 step 1,000. `gen-sftlong` is still waiting for an L40S. Background launch loops only survive
 while a turn is active, so launches are retried at each check-in.
 
+### NCM against the same-size AR (job `ar-small3`, finished 17:48 Central, exit 0, instance terminated)
+
+Same 200 validation questions. Both models: 8 layers, the same 150M-token documents for 18,000
+pretraining steps, the same 1,500-step SFT (12M tokens). AR has 56.6M parameters, NCM 78M (NCM
+carries a canvas projection and per-level heads). Timed on an A10G, so seconds are not
+comparable with the L40S table above.
+
+| | ROUGE-L | answer length / reference | seconds per answer | passes |
+|---|---|---|---|---|
+| NCM small (15-level) | 0.157 | 2.8x | 0.16 | 16 |
+| AR small | 0.176 | 5.6x | 3.00 | 377 |
+
+By reference length (NCM / AR): 1 region 0.04 / 0.15; 2-4 regions 0.13 / 0.15; 5-8 regions
+0.18 / 0.20; 9-16 regions 0.17 / 0.17.
+
+In words: at equal size and data NCM reaches 89% of AR's overlap with the reference and matches
+it on long answers, while writing an answer about 19 times faster. Both small models are bad at
+stopping: the AR runs to the 512-token limit on 59% of questions (answers 5.6 times too long),
+NCM asks for too many regions (2.8 times too long). So the short SFT hurts both, and the
+remaining gap is on short answers, where NCM's length guess is the problem. One run each, one
+seed, 200 questions; a 0.02 gap is not established as real.
+
+`gen-sftlong` started at 18:05 Central on a g6e.2xlarge (the only L40S available; it uses the
+whole 8-vCPU G quota, about $2.24 per hour, 4-hour cap, about $9 at most), so jobs run one at a
+time until it ends. Next in line: `ar-sftlong` (the small AR with the same 6,000-step SFT, then
+the benchmark against the `gen-sftlong` model; 3-hour cap, about $6 at most), then `gen-abl`.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
