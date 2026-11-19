@@ -759,6 +759,35 @@ queued L40S job `gen-2step`, which is dropped so two copies cannot run. If the s
 still no more accurate than the first after eight times the training, the fixed half-and-half
 split is not the fix and the question goes back to the owner (options 2 and 3).
 
+### Two-step levels, long SFT (job `gen-2step-long`, finished 03:01 Central 2026-11-19, exit 0, instance terminated, about $5)
+
+Same pretrained 15-level generator, two-step at the six full-resolution levels, the long SFT
+budget (98M tokens: all 48,000 steps at 2,048 tokens), 200 questions, A10G.
+
+| | ROUGE-L | answer length / reference | length guess within 1 | repeated words | passes | seconds per answer (A10G) |
+|---|---|---|---|---|---|---|
+| one-step, long SFT (`gen-sftlong2`, batch 8,192) | 0.188 | 1.5x | 51% | 11.5% | 16 | 0.16 |
+| two-step, long SFT (batch 2,048) | 0.192 | 1.5x | 54% | 6.3% | 22 | 0.21 |
+| AR small, long SFT | 0.250 | 3.9x | - | 3.3% on this counter | 290 | 2.28 |
+
+By reference length, two-step / one-step: 1 region 0.16 / 0.17; 2-4 regions 0.19 / 0.17; 5-8
+regions 0.21 / 0.21; 9-16 regions 0.19 / 0.18. First-pass / second-pass accuracy at the six
+full-resolution levels, the second pass shown the true codes of the other half: 79 / 81, 60 /
+60, 50 / 51, 41 / 43, 37 / 37, 33 / 33%. Sample: "I hope you're doing well! I'm'm considering
+working on a college school school on a high school school ... I would greatly appreciate
+thoughts on your feedback".
+
+In words: two-step halves the doubled words (11.5% to 6.3%) but the overlap with the reference
+does not move (0.192 against 0.188 is inside the noise of one run on 200 questions), and it
+costs 6 more passes, about 30% more time per answer. So doubled words were a symptom, not the
+reason NCM trails the same-size AR. The second pass is barely more accurate than the first even
+when it is shown its neighbours' true codes: at a given level, once the canvas is known, a
+neighbour's code says little about a position's own. That also argues against option 2 (more
+rounds of the same idea). Where the accuracy is low is the coarse levels that set the content
+(16 to 38% at levels 1 to 7, sampled at temperature 1.0 / 0.8 / 0.5), which is the part
+distillation (option 3) targets. Not a fair pair in one respect: batch 2,048 against 8,192, and
+two-step was learned in SFT only.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
