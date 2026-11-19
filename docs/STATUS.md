@@ -806,6 +806,20 @@ default stays. No instance is running.
 Owner decisions, 2026-11-19 afternoon: two-step stays in the code as an ablation, off by default
 ("sure"); no distillation ("i dont want to distill though"). Option 3 is closed.
 
+Owner, 2026-11-19 13:05 Central: go ahead with the inference-only settings from the design's
+ablation list. Built in `517c9c3` (93 tests pass, 1 GPU-only skipped), both off by default:
+- guidance (`--guidance g`): each level's log-probabilities are moved from the empty-prompt
+  prediction toward the prompted one and past it, blank + g x (prompted - blank). Applied at
+  every level pass, not at level 0 (the length guess). Doubles the passes per level.
+- candidate selection (`--candidates n`): write n answers with different seeds and keep the one
+  with the highest mean overlap (longest common subsequence, token F1) with the others. The
+  script writes them one after another, so its time is n times one answer; a batched version
+  would cost much less than that.
+Job `bench-infer` (A10G, started 13:10 Central, 3-hour cap, about $3 at most): the long-SFT
+one-step model on the same 200 questions with guidance 1.5 / 2 / 3, candidates 4 / 8, and
+guidance 2 with 4 candidates. Baseline ROUGE-L 0.188, AR small 0.250. Caveat to keep in mind:
+SFT never used empty prompts, so the empty-prompt prediction comes from pretraining habits.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
