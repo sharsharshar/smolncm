@@ -454,3 +454,72 @@ def test_corrective_targets_repair_the_damaged_canvas(tiny_generator_config, tok
         return float((z - inputs.canvases[last] - q.shape(last, q.up(last, F.embedding(inputs.labels[last], q.codebook(last))))).pow(2).mean())
 
     assert miss(damaged_fix) < miss(damaged_true)
+
+
+def _two_step_setup(tiny_config):
+    from dataclasses import replace
+
+    from smolncm.generator import GeneratorConfig
+
+    tok_config = replace(tiny_config, schedule=(1, 2, 4, 8, 8), codebook_sizes=(32,) * 5, level_filter=True)
+    tok = NCMTokenizer(tok_config).eval()
+    tok.init_codebooks(padded_answers(tok_config, batch=16, regions=4, seed=0))
+    plain = GeneratorConfig.for_tokenizer(tok_config, dim=32, layers=2, heads=4, kv_heads=2, ffn_dim=64)
+    return tok, plain, replace(plain, two_step=True)
+
+
+def test_two_step_levels_choose_half_then_the_other_half(tiny_config):
+    # Full-resolution levels get two blocks: the first is graded on every other position, the
+    # second sees those codes on its canvas and is graded on the rest.
+    tok, plain, config = _two_step_setup(tiny_config)
+    assert config.two_step_levels == (3, 4)
+    batch = make_batch(config, true_regions=[3], canvas_regions=[3], prompt_lens=[2])
+    one = build_teacher_inputs(batch, tok, plain, corrupt=False)
+    two = build_teacher_inputs(batch, tok, config, corrupt=False)
+    assert two.block_levels == (0, 1, 2, 3, 3, 4, 4)
+    assert [c is not None for c in two.chosen] == [False, False, False, False, True, False, True]
+    for level, (first, second) in ((3, (3, 4)), (4, (5, 6))):
+        even = torch.arange(one.labels[level].shape[1]) % 2 == 0
+        assert torch.equal(two.chosen[second], even)
+        assert (two.labels[first][:, ~even] == IGNORE).all() and (two.labels[second][:, even] == IGNORE).all()
+        merged = torch.where(even, two.labels[first], two.labels[second])
+        assert torch.equal(merged, one.labels[level])
+        assert torch.equal(two.canvases[first], one.canvases[level])
+        assert not torch.allclose(two.canvases[second], two.canvases[first])
+    # The second block of the last level sees exactly what generation would build from the picks.
+    from smolncm.generator.teacher import half_chosen_canvas
+
+    ids = tok.encode(batch.answer)
+    expected = half_chosen_canvas(tok, 4, tok.quantizer.canvas_from_ids(ids[:4]), ids[4])
+    assert torch.allclose(two.canvases[6], expected, atol=1e-5)
+
+
+def test_two_step_generation_adds_one_pass_per_full_resolution_level(tiny_config):
+    tok, plain, config = _two_step_setup(tiny_config)
+    torch.manual_seed(0)
+    settings = GenerationSettings(seed=0, max_more=0, regions_override=2)
+    base = generate(NCMGenerator(plain).eval(), tok, [3, 4, 5], settings)
+    model = NCMGenerator(config).eval()
+    out = generate(model, tok, [3, 4, 5], settings)
+    assert out.generator_passes == base.generator_passes + 2
+    # The sticker tells the second pass which positions are already decided, so it must matter.
+    blocks = random_blocks(config, regions=2, seed=1)
+    last = blocks[-1]
+    chosen = torch.arange(last.canvas.shape[1]) % 2 == 0
+    a = model(torch.tensor([[3, 4]]), torch.tensor([2]), [last], False).level_logits[0]
+    b = model(torch.tensor([[3, 4]]), torch.tensor([2]), [LevelBlock(last.level, last.canvas, last.valid, chosen)], False).level_logits[0]
+    assert not torch.allclose(a, b)
+
+
+def test_a_one_step_checkpoint_can_start_a_two_step_model(tiny_config, tmp_path):
+    from dataclasses import asdict
+
+    from smolncm.generator.train import load_generator
+
+    tok, plain, config = _two_step_setup(tiny_config)
+    model = NCMGenerator(plain)
+    path = tmp_path / "generator.pt"
+    torch.save({"config": asdict(plain), "model": model.state_dict()}, path)
+    grown = load_generator(path, "cpu", overrides={"two_step": True})
+    assert grown.config.two_step and grown.step_stickers is not None
+    assert torch.equal(grown.level_heads[0].weight, model.level_heads[0].weight)

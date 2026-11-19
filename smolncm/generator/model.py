@@ -19,6 +19,9 @@ class LevelBlock:
     level: int  # 0-based: 0 is level 1
     canvas: Tensor  # (B, n, canvas_dim): the canvas so far, shrunk to this level's positions
     valid: Tensor  # (B, n) bool: positions that exist (not trimmed, not padding)
+    # Second pass of a two-step level: (n,) bool, True where the code is already chosen and sits
+    # on the canvas. None for an ordinary pass.
+    chosen: Tensor | None = None
 
 
 @dataclass(frozen=True)
@@ -50,6 +53,8 @@ class NCMGenerator(nn.Module):
         self.region_stickers = nn.Embedding(config.max_regions, config.dim) if config.region_sticker else None
         # One row per (level, slot): level k's slots start at the sum of the earlier levels' sizes.
         self.slot_stickers = nn.Embedding(sum(config.schedule), config.dim) if config.slot_sticker else None
+        # Second pass of a two-step level: 0 = still to choose, 1 = already chosen.
+        self.step_stickers = nn.Embedding(2, config.dim) if config.two_step else None
         self.layers = nn.ModuleList(
             TransformerLayer(config.dim, config.heads, config.kv_heads, config.ffn_dim, config.norm_eps)
             for _ in range(config.layers)
@@ -131,6 +136,8 @@ class NCMGenerator(nn.Module):
                 per_region = self.config.schedule[block.level]
                 slot = torch.arange(block.canvas.shape[1], device=piece.device) % per_region
                 piece = piece + self.slot_stickers(slot + sum(self.config.schedule[: block.level]))
+            if block.chosen is not None:
+                piece = piece + self.step_stickers(block.chosen.to(piece.device).long())
             pieces.append(piece)
         return pieces
 

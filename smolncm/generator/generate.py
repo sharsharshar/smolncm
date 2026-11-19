@@ -8,6 +8,7 @@ import torch
 from torch import Tensor
 
 from smolncm.generator.model import LevelBlock, NCMGenerator
+from smolncm.generator.teacher import half_chosen_canvas
 from smolncm.tokenizer import NCMTokenizer
 
 
@@ -68,10 +69,16 @@ def generate(
     ids = [level1[: regions * config.schedule[0]][None]]
 
     for level in range(1, config.num_levels):
-        canvas = tokenizer.quantizer.down(level, tokenizer.quantizer.canvas_from_ids(ids))
-        logits = run.level(level, canvas)
-        ids.append(_pick(logits, settings.temperatures[level], rng)[None])
+        so_far = tokenizer.quantizer.canvas_from_ids(ids)
+        picked = _pick(run.level(level, tokenizer.quantizer.down(level, so_far)), settings.temperatures[level], rng)
         passes += 1
+        if level in config.two_step_levels:
+            # Keep every other pick, then choose the rest with those on the canvas.
+            first = torch.arange(len(picked), device=picked.device) % 2 == 0
+            second = run.level(level, half_chosen_canvas(tokenizer, level, so_far, picked[None]), chosen=first)
+            picked = torch.where(first, picked, _pick(second, settings.temperatures[level], rng))
+            passes += 1
+        ids.append(picked[None])
 
     tokens = tokenizer.decode(ids).argmax(dim=-1)[0].tolist()
     end = tokens.index(config.pad_id) if config.pad_id in tokens else len(tokens)
@@ -105,9 +112,9 @@ class _Runner:
             return self.model(None, None, blocks, with_level0, cache=self.cache)
         return self.model(self.prompt, self.prompt_len, blocks, with_level0)
 
-    def level(self, level: int, canvas: Tensor) -> Tensor:
+    def level(self, level: int, canvas: Tensor, chosen: Tensor | None = None) -> Tensor:
         valid = torch.ones(canvas.shape[:2], dtype=torch.bool, device=canvas.device)
-        return self([LevelBlock(level, canvas, valid)], with_level0=False).level_logits[0][0]
+        return self([LevelBlock(level, canvas, valid, chosen)], with_level0=False).level_logits[0][0]
 
 
 def _sketch(run: _Runner, config, regions, allow_more, settings, rng) -> Tensor:

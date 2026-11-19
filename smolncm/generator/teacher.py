@@ -34,6 +34,9 @@ class TeacherInputs:
     valid: tuple[Tensor, ...]  # per level: (B, n_k) bool, positions that exist
     labels: tuple[Tensor, ...]  # per level: (B, n_k) target IDs, IGNORE where not graded
     level0_labels: Tensor  # (B,) region count - 1, IGNORE where not graded
+    # One entry per block. Without two-step levels there is one block per level, in order.
+    block_levels: tuple[int, ...] = ()
+    chosen: tuple[Tensor | None, ...] = ()  # LevelBlock.chosen for each block
 
 
 @torch.no_grad()
@@ -53,7 +56,7 @@ def build_teacher_inputs(
     kept = torch.minimum(batch.canvas_regions, batch.true_regions)
     more = batch.canvas_regions < batch.true_regions
     canvas = torch.zeros(*batch.answer.shape, config.canvas_dim, device=batch.answer.device)
-    canvases, valid, labels = [], [], []
+    canvases, valid, labels, block_levels, chosen = [], [], [], [], []
     for level, per_region in enumerate(config.schedule):
         region_of = torch.arange(total_regions * per_region, device=canvas.device) // per_region
         canvases.append(tokenizer.quantizer.down(level, canvas))
@@ -67,18 +70,48 @@ def build_teacher_inputs(
             # MORE examples the fine levels would never run at inference.
             level_valid = (region_of[None] < kept[:, None]) & ~more[:, None]
             level_labels = torch.where(level_valid, ids[level], IGNORE)
-        valid.append(level_valid)
-        labels.append(level_labels)
-        if level < config.num_levels - 1:
-            rate = config.corruption[level] if corrupt else 0.0
+        two_step = level in config.two_step_levels
+        fed = None
+        if level < config.num_levels - 1 or two_step:
+            # The last level is fed only to its own second pass; it borrows the last rate.
+            rate = config.corruption[min(level, config.num_levels - 2)] if corrupt else 0.0
             fed = _corrupt(ids[level], rate, config.codebook_sizes[level], generator)
+        if two_step:
+            first = torch.arange(level_labels.shape[1], device=canvas.device) % 2 == 0
+            # First pass: the canvas already appended, graded on every other position. Second
+            # pass: the same canvas plus those positions' codes, graded on the rest.
+            canvases.append(half_chosen_canvas(tokenizer, level, canvas, fed))
+            valid += [level_valid, level_valid]
+            labels += [torch.where(first[None], level_labels, IGNORE), torch.where(~first[None], level_labels, IGNORE)]
+            block_levels += [level, level]
+            chosen += [None, first]
+        else:
+            valid.append(level_valid)
+            labels.append(level_labels)
+            block_levels.append(level)
+            chosen.append(None)
+        if level < config.num_levels - 1:
             # Through the level filter and in full precision, exactly as canvas_from_ids does at
             # inference. Plain copies here made training canvases differ from generation's.
             with torch.autocast(device_type=canvas.device.type, enabled=False):
                 copies = tokenizer.quantizer.up(level, F.embedding(fed, tokenizer.quantizer.codebook(level)))
                 canvas = canvas + tokenizer.quantizer.shape(level, copies)
     level0 = torch.where(batch.length_labeled, batch.true_regions - 1, IGNORE)
-    return TeacherInputs(tuple(canvases), tuple(valid), tuple(labels), level0)
+    return TeacherInputs(tuple(canvases), tuple(valid), tuple(labels), level0, tuple(block_levels), tuple(chosen))
+
+
+@torch.no_grad()
+def half_chosen_canvas(tokenizer: NCMTokenizer, level: int, canvas: Tensor, ids: Tensor) -> Tensor:
+    """Input for the second pass of a two-step level: `canvas` (B, L, d, everything before this
+    level) plus this level's codes at every other position, shrunk to the level's positions.
+
+    Training and generation both build it here, so the second pass sees the same thing in both.
+    """
+    quantizer = tokenizer.quantizer
+    first = torch.arange(ids.shape[1], device=ids.device) % 2 == 0
+    with torch.autocast(device_type=canvas.device.type, enabled=False):
+        half = F.embedding(ids, quantizer.codebook(level)) * first[None, :, None]
+        return quantizer.down(level, canvas.float() + quantizer.shape(level, quantizer.up(level, half)))
 
 
 def teacher_forward(
@@ -92,7 +125,7 @@ def teacher_forward(
     """All levels in one pass, plus level 0. `model` may be wrapped for multi-GPU training."""
     config = getattr(model, "module", model).config
     inputs = build_teacher_inputs(batch, tokenizer, config, corrupt, generator)
-    blocks = [LevelBlock(level, c, v) for level, (c, v) in enumerate(zip(inputs.canvases, inputs.valid))]
+    blocks = [LevelBlock(*block) for block in zip(inputs.block_levels, inputs.canvases, inputs.valid, inputs.chosen)]
     return model(batch.prompt, batch.prompt_len, blocks, with_level0=True, attention=attention), inputs
 
 

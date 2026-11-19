@@ -43,6 +43,10 @@ class GeneratorConfig:
     # repairs that canvas (the tokenizer's own rule applied to what is still missing) instead of
     # the true code, which was computed against an undamaged canvas and cannot undo the damage.
     corrective_targets: bool = False
+    # Two-step levels: at every full-resolution level, choose every other position first, then
+    # the rest with those picks on the canvas. Positions chosen in one pass cannot see each
+    # other, which is where doubled words come from; the second half can see the first.
+    two_step: bool = False
 
     def __post_init__(self) -> None:
         _validate(self)
@@ -71,6 +75,13 @@ class GeneratorConfig:
     def group_sizes(self) -> tuple[int, ...]:
         """Tokens covered by one position at each level."""
         return tuple(self.region_size // positions for positions in self.schedule)
+
+    @property
+    def two_step_levels(self) -> tuple[int, ...]:
+        """0-based levels chosen in two passes: the full-resolution ones, when two_step is on."""
+        if not self.two_step:
+            return ()
+        return tuple(k for k, positions in enumerate(self.schedule) if positions == self.region_size)
 
     @property
     def blank_id(self) -> int:

@@ -49,11 +49,15 @@ class GeneratorTrainConfig:
     drop_prompts: bool = False  # ablation: train without prompts (evaluation still uses them)
 
 
-def load_generator(path: Path, device: str) -> NCMGenerator:
+def load_generator(path: Path, device: str, overrides: dict | None = None) -> NCMGenerator:
+    """overrides switch on options the checkpoint was trained without (for example two_step when
+    fine-tuning a one-step model); parameters those options add keep their fresh initial values."""
     checkpoint = torch.load(path, map_location=device, weights_only=False)
     config = GeneratorConfig(**{k: tuple(v) if isinstance(v, list) else v for k, v in checkpoint["config"].items()})
-    model = NCMGenerator(config).to(device)
-    model.load_state_dict(checkpoint["model"])
+    model = NCMGenerator(replace(config, **(overrides or {}))).to(device)
+    missing, unexpected = model.load_state_dict(checkpoint["model"], strict=False)
+    if unexpected or (missing and not overrides):
+        raise RuntimeError(f"checkpoint does not fit the model: missing {missing}, unexpected {unexpected}")
     return model
 
 
@@ -73,7 +77,7 @@ def train_generator(
     torch.manual_seed(train_config.seed)  # same initial weights on every rank and every rerun
     tokenizer = load_tokenizer(tokenizer_path, device)
     if init_from is not None:
-        model = load_generator(init_from, device)
+        model = load_generator(init_from, device, {k: v for k, v in (model_overrides or {}).items() if k != "layers"})
     else:
         model = NCMGenerator(GeneratorConfig.for_tokenizer(tokenizer.config, **(model_overrides or {}))).to(device)
     config = model.config

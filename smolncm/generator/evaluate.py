@@ -17,7 +17,7 @@ def evaluate_generator(model: NCMGenerator, tokenizer: NCMTokenizer, batches: Se
     config = model.config
     was_training = model.training
     model.eval()
-    levels = config.num_levels
+    levels = config.num_levels + len(config.two_step_levels)  # two-step levels report both passes
     correct, graded, loss_sum = [0] * levels, [0] * levels, [0.0] * levels
     counts = {"level0": 0, "level0_exact": 0, "level0_within_1": 0, "blank": 0, "blank_right": 0, "more": 0, "more_right": 0}
     real_loss = empty_loss = 0.0
