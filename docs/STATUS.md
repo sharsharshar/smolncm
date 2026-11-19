@@ -803,6 +803,9 @@ levels greedily is worse (0.171 against 0.188), and it makes answers longer beca
 then trims fewer BLANK regions. The owner's "sample in the coarser levels" stands and the
 default stays. No instance is running.
 
+Owner decisions, 2026-11-19 afternoon: two-step stays in the code as an ablation, off by default
+("sure"); no distillation ("i dont want to distill though"). Option 3 is closed.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
