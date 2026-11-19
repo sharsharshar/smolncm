@@ -58,6 +58,9 @@ def main() -> None:
     parser.add_argument("--n", type=int, default=200)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--percentile", type=float, default=0.7, help="level 0's point used as canvas size")
+    parser.add_argument("--temperatures", default=None,
+                        help="NCM sampling temperature for the first levels, e.g. 0.5,0.5,0.5; later levels are "
+                             "greedy. Default: the generator's own (1.0, 0.8, 0.5, then greedy)")
     parser.add_argument("--max-new-tokens", type=int, default=512, help="AR limit; NCM's max is max_regions x region")
     parser.add_argument("--warmup", type=int, default=3, help="untimed answers first (kernels, caches)")
     parser.add_argument("--out", type=Path, default=Path("runs/bench/latest"))
@@ -72,8 +75,12 @@ def main() -> None:
     ar = LlamaForCausalLM.from_pretrained(args.ar).to(args.device).eval()
     pad_id, region = ncm.config.pad_id, ncm.config.region_size
     questions = sample_questions(PairDataset(args.data), args.n, pad_id, args.seed)
+    temperatures = None
+    if args.temperatures is not None:
+        first = [float(t) for t in args.temperatures.split(",")]
+        temperatures = tuple(first + [0.0] * ncm.config.num_levels)[: ncm.config.num_levels]
     for prompt, _ in questions[: args.warmup]:
-        ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, seed=0), args.device)
+        ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, temperatures=temperatures, seed=0), args.device)
         timed_ar_answer(ar, prompt, 32, args.device)
 
     args.out.mkdir(parents=True, exist_ok=True)
@@ -81,7 +88,7 @@ def main() -> None:
     with (args.out / "answers.jsonl").open("w") as rows:
         for qid, (prompt, reference) in enumerate(questions):
             ref_text = text.decode(reference)
-            gen, seconds = ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, seed=qid), args.device)
+            gen, seconds = ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, temperatures=temperatures, seed=qid), args.device)
             ncm_text = text.decode(gen.tokens)
             ar_tokens, passes, hit_limit, ar_seconds = timed_ar_answer(ar, prompt, args.max_new_tokens, args.device)
             ar_text = text.decode(ar_tokens)
