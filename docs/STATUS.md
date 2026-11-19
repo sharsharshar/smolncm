@@ -820,6 +820,31 @@ one-step model on the same 200 questions with guidance 1.5 / 2 / 3, candidates 4
 guidance 2 with 4 candidates. Baseline ROUGE-L 0.188, AR small 0.250. Caveat to keep in mind:
 SFT never used empty prompts, so the empty-prompt prediction comes from pretraining habits.
 
+### Guidance and candidate selection (job `bench-infer`, A10G, finished 16:45 Central 2026-11-19, exit 0, about $1.20)
+
+Long-SFT one-step 15-level model, same 200 questions, inference settings only.
+
+| setting | ROUGE-L | answer length / reference | length within 1 region | passes | seconds per answer |
+|---|---|---|---|---|---|
+| default | 0.188 | 1.5x | 51% | 16 | 0.16 |
+| guidance 1.5 | 0.194 | 1.6x | 48% | 31 | 0.29 |
+| guidance 2 | 0.192 | 3.1x | 48% | 31 | 0.29 |
+| guidance 3 | 0.185 | 3.0x | 45% | 31 | 0.28 |
+| 4 candidates | 0.195 | 2.1x | 50% | 64 | 0.72 |
+| 8 candidates | 0.197 | 2.7x | 54% | 129 | 1.63 |
+| guidance 2 + 4 candidates | 0.193 | 3.1x | 51% | 125 | 1.24 |
+| AR small (for reference) | 0.250 | 3.9x | - | 290 | 2.28 |
+
+In words: neither setting closes the gap. Every variant lands between 0.185 and 0.197, a
+spread of about one point that one run on 200 questions cannot separate from the 0.188 default.
+Guidance above 1.5 makes answers twice as long, because it also pushes level 1 away from BLANK,
+and costs twice the passes. Eight candidates give the best number (0.197) for ten times the
+time as written here (candidates are generated one after another; batched they would cost far
+less, but the gain is still under a point). The picked candidate tends to be a longer one.
+Neither becomes a default. So with the 15-level schedule, long SFT, two-step, temperatures,
+guidance and candidate selection all tried, the small NCM sits at 0.19 against the same-size
+AR's 0.25 on this benchmark, about 14 times faster.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
