@@ -788,6 +788,21 @@ rounds of the same idea). Where the accuracy is low is the coarse levels that se
 distillation (option 3) targets. Not a fair pair in one respect: batch 2,048 against 8,192, and
 two-step was learned in SFT only.
 
+Temperature check (job `bench-temp`, A10G, finished 03:53 Central 2026-11-19, exit 0, instance
+terminated, about $0.50; `scripts/benchmark.py --temperatures`, commit `bbb5498`). Same 200
+questions, long-SFT models, only the sampling temperature of the first three levels changes:
+
+| first three levels | one-step ROUGE-L | one-step length / reference | two-step ROUGE-L |
+|---|---|---|---|
+| 1.0 / 0.8 / 0.5 (default) | 0.188 | 1.5x | 0.192 |
+| 0.5 / 0.5 / 0.5 | 0.187 | 2.3x | not run |
+| greedy | 0.171 | 2.3x | 0.166 (1.9x) |
+
+In words: sampling the plan is not what costs overlap with the reference. Picking the coarse
+levels greedily is worse (0.171 against 0.188), and it makes answers longer because level 1
+then trims fewer BLANK regions. The owner's "sample in the coarser levels" stands and the
+default stays. No instance is running.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
