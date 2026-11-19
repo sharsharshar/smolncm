@@ -523,3 +523,36 @@ def test_a_one_step_checkpoint_can_start_a_two_step_model(tiny_config, tmp_path)
     grown = load_generator(path, "cpu", overrides={"two_step": True})
     assert grown.config.two_step and grown.step_stickers is not None
     assert torch.equal(grown.level_heads[0].weight, model.level_heads[0].weight)
+
+
+def test_guidance_mixes_with_and_without_the_question():
+    from smolncm.generator.generate import guided
+
+    with_q, without_q = torch.tensor([[2.0, 0.0, 0.0]]), torch.tensor([[0.0, 2.0, 0.0]])
+    assert torch.allclose(guided(with_q, without_q, 1.0), with_q.log_softmax(-1))
+    assert torch.allclose(guided(with_q, without_q, 0.0), without_q.log_softmax(-1))
+    pushed = guided(with_q, without_q, 3.0)
+    # Past 1.0 the option the question favours gains and the one it disfavours loses.
+    assert pushed[0, 0] - pushed[0, 1] > (with_q.log_softmax(-1)[0, 0] - with_q.log_softmax(-1)[0, 1])
+
+
+def test_guidance_and_candidates_are_off_by_default_and_cost_what_they_should(tiny_generator_config, tokenizer):
+    torch.manual_seed(0)
+    model = NCMGenerator(tiny_generator_config).eval()
+    base = GenerationSettings(seed=0, max_more=0, regions_override=2)
+    plain = generate(model, tokenizer, [3, 4, 5], base)
+    from dataclasses import replace
+
+    same = generate(model, tokenizer, [3, 4, 5], replace(base, guidance=1.0, candidates=1))
+    assert same.tokens == plain.tokens and same.generator_passes == plain.generator_passes
+    guided_run = generate(model, tokenizer, [3, 4, 5], replace(base, guidance=2.0))
+    assert guided_run.generator_passes == 2 * plain.generator_passes  # every level pass runs twice
+    many = generate(model, tokenizer, [3, 4, 5], replace(base, candidates=3))
+    assert many.generator_passes == 3 * plain.generator_passes
+
+
+def test_the_most_agreed_candidate_is_kept():
+    from smolncm.generator.generate import most_agreed
+
+    assert most_agreed([[1, 2, 3, 4], [9, 9, 9], [1, 2, 3, 5], [1, 2, 7, 4]]) == 0
+    assert most_agreed([[5, 6]]) == 0

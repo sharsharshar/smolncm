@@ -21,6 +21,11 @@ class GenerationSettings:
     temperatures: tuple[float, ...] | None = None  # one per level; None means default_temperatures
     seed: int | None = None
     use_cache: bool = True  # compute the question once and reuse it at every level
+    # Classifier-free guidance: 1.0 is off. Above it, every level's choice is pushed toward what
+    # the question adds over an empty prompt, at the cost of a second pass per level.
+    guidance: float = 1.0
+    # Write this many answers (seeds seed, seed + 1, ...) and keep the one the others agree with most.
+    candidates: int = 1
 
 
 @dataclass(frozen=True)
@@ -36,6 +41,42 @@ class Generation:
 def generate(
     model: NCMGenerator, tokenizer: NCMTokenizer, prompt_ids: Sequence[int], settings: GenerationSettings
 ) -> Generation:
+    if settings.candidates <= 1:
+        return _generate_one(model, tokenizer, prompt_ids, settings)
+    first = settings.seed or 0
+    runs = [_generate_one(model, tokenizer, prompt_ids, replace(settings, seed=first + i)) for i in range(settings.candidates)]
+    best = runs[most_agreed([run.tokens for run in runs])]
+    return replace(best, generator_passes=sum(run.generator_passes for run in runs))
+
+
+def most_agreed(candidates: Sequence[Sequence[int]]) -> int:
+    """Index of the candidate with the highest mean overlap (longest common subsequence, F1) with
+    the others: the answer the model keeps coming back to, not a one-off."""
+    def overlap(a: Sequence[int], b: Sequence[int]) -> float:
+        if not a or not b:
+            return 0.0
+        previous = [0] * (len(b) + 1)
+        for token in a:
+            current = [0]
+            for j, other in enumerate(b):
+                current.append(previous[j] + 1 if token == other else max(previous[j + 1], current[j]))
+            previous = current
+        common = previous[-1]
+        return 2 * common / (len(a) + len(b))
+
+    scores = [sum(overlap(c, o) for j, o in enumerate(candidates) if j != i) for i, c in enumerate(candidates)]
+    return max(range(len(candidates)), key=scores.__getitem__)
+
+
+def guided(with_question: Tensor, without_question: Tensor, guidance: float) -> Tensor:
+    """Log-probabilities moved from the empty-prompt prediction toward the prompted one, and past it."""
+    conditional, blank = with_question.float().log_softmax(dim=-1), without_question.float().log_softmax(dim=-1)
+    return blank + guidance * (conditional - blank)
+
+
+def _generate_one(
+    model: NCMGenerator, tokenizer: NCMTokenizer, prompt_ids: Sequence[int], settings: GenerationSettings
+) -> Generation:
     config = model.config
     temperatures = settings.temperatures or default_temperatures(config.num_levels)
     if len(temperatures) != config.num_levels:
@@ -45,7 +86,7 @@ def generate(
     rng = torch.Generator(device=device).manual_seed(settings.seed) if settings.seed is not None else None
     prompt = torch.tensor([list(prompt_ids)], dtype=torch.long, device=device)
     prompt_len = torch.tensor([prompt.shape[1]], device=device)
-    run = _Runner(model, prompt, prompt_len, settings.use_cache)
+    run = _Runner(model, prompt, prompt_len, settings.use_cache, settings.guidance)
     passes = 0
 
     if settings.regions_override is not None:
@@ -58,7 +99,7 @@ def generate(
     more_fired = 0
     while True:
         allow_more = more_fired < settings.max_more and regions < config.max_regions
-        level1, passes = _sketch(run, config, regions, allow_more, settings, rng), passes + 1
+        level1, passes = _sketch(run, config, regions, allow_more, settings, rng), passes + run.cost
         if allow_more and int(level1[-1]) == config.more_id:
             regions, more_fired = min(config.max_regions, regions + settings.more_growth), more_fired + 1
             continue
@@ -71,13 +112,13 @@ def generate(
     for level in range(1, config.num_levels):
         so_far = tokenizer.quantizer.canvas_from_ids(ids)
         picked = _pick(run.level(level, tokenizer.quantizer.down(level, so_far)), settings.temperatures[level], rng)
-        passes += 1
+        passes += run.cost
         if level in config.two_step_levels:
             # Keep every other pick, then choose the rest with those on the canvas.
             first = torch.arange(len(picked), device=picked.device) % 2 == 0
             second = run.level(level, half_chosen_canvas(tokenizer, level, so_far, picked[None]), chosen=first)
             picked = torch.where(first, picked, _pick(second, settings.temperatures[level], rng))
-            passes += 1
+            passes += run.cost
         ids.append(picked[None])
 
     tokens = tokenizer.decode(ids).argmax(dim=-1)[0].tolist()
@@ -103,9 +144,13 @@ def percentile_regions(probs: Tensor, percentile: float) -> int:
 class _Runner:
     """Runs one generator pass, reusing the question's cached keys/values when asked to."""
 
-    def __init__(self, model, prompt: Tensor, prompt_len: Tensor, use_cache: bool) -> None:
+    def __init__(self, model, prompt: Tensor, prompt_len: Tensor, use_cache: bool, guidance: float = 1.0) -> None:
         self.model, self.prompt, self.prompt_len = model, prompt, prompt_len
         self.cache = model.encode_prompt(prompt, prompt_len) if use_cache else None
+        self.guidance = guidance
+        # The same passes with an empty prompt, as in the ~10% of pretraining examples that had none.
+        self.blank = _Runner(model, prompt[:, :0], torch.zeros_like(prompt_len), use_cache) if guidance != 1.0 else None
+        self.cost = 1 if self.blank is None else 2  # generator passes per level
 
     def __call__(self, blocks, with_level0: bool):
         if self.cache is not None:
@@ -114,7 +159,10 @@ class _Runner:
 
     def level(self, level: int, canvas: Tensor, chosen: Tensor | None = None) -> Tensor:
         valid = torch.ones(canvas.shape[:2], dtype=torch.bool, device=canvas.device)
-        return self([LevelBlock(level, canvas, valid, chosen)], with_level0=False).level_logits[0][0]
+        logits = self([LevelBlock(level, canvas, valid, chosen)], with_level0=False).level_logits[0][0]
+        if self.blank is None:
+            return logits
+        return guided(logits, self.blank.level(level, canvas, chosen), self.guidance)
 
 
 def _sketch(run: _Runner, config, regions, allow_more, settings, rng) -> Tensor:
