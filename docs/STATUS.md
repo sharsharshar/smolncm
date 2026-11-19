@@ -727,6 +727,38 @@ benchmark. Its fair baseline is the one-step model with the short SFT (`gen-inte
 0.157, answers 2.8 times too long, about 12% repeated words. The batch is smaller than the
 baseline's 8,192, which is a difference to disclose.
 
+### Two-step levels, quick reading (job `gen-2step-quick2`, finished 21:48 Central 2026-11-18, exit 0, instance terminated)
+
+The first attempt (`gen-2step-quick`) ran out of memory twice on the 24 GB A10G (training at
+4,096 tokens, then the default 8,192-token evaluation batch; about $0.35). The rerun used 2,048
+for both. Same pretrained 15-level generator, two-step at the six full-resolution levels, short
+SFT (12M tokens: 6,000 steps at 2,048), 200 questions, A10G.
+
+| | ROUGE-L | answer length / reference | repeated words | passes | seconds per answer |
+|---|---|---|---|---|---|
+| one-step, short SFT (`gen-interp18`, batch 8,192) | 0.157 | 2.8x | about 12% | 16 | 0.16 |
+| two-step, short SFT (batch 2,048) | 0.154 | 2.8x | 12.3% | 22 | 0.21 |
+
+By reference length, two-step / one-step: 0.03 / 0.04, 0.13 / 0.13, 0.17 / 0.18, 0.16 / 0.17.
+Teacher-forced accuracy of the first and second pass at each full-resolution level, with the
+second pass shown the TRUE codes of the other half: 76 / 79, 56 / 56, 46 / 47, 38 / 39, 34 /
+34, 30 / 30%. Sample: "I hope you're doing well. I am am writing a collaborating on a student
+... with Emily with Emily Emily and Emily."
+
+In words: at this budget two-step changes nothing. The telling number is the second pass's
+accuracy: seeing its neighbours' true codes makes it 3 points better at the first
+full-resolution level and no better at the later ones. Either 12M tokens of SFT is too little
+to learn a pass the model never saw in pretraining, or a neighbour's code at the same level
+carries little information about a position's own code. The quick run cannot tell these apart.
+Not a fair pair in one respect: the batch is a quarter of the baseline's.
+
+Next, to tell them apart: `gen-2step-long` (A10G g5.xlarge, started 22:06 Central, 8-hour cap,
+about $8 at most): the long SFT budget (98M tokens: 48,000 steps at 2,048) with two-step.
+Baseline `gen-sftlong2`: ROUGE-L 0.188, 11.5% repeated words (batch 8,192). This replaces the
+queued L40S job `gen-2step`, which is dropped so two copies cannot run. If the second pass is
+still no more accurate than the first after eight times the training, the fixed half-and-half
+split is not the fix and the question goes back to the owner (options 2 and 3).
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
