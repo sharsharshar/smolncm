@@ -692,6 +692,32 @@ the owner: (1) two-step levels, half the positions first, then the other half se
 picks; (2) confidence-based re-deciding over a few rounds (mask-predict); (3) no change to the
 generator, train NCM's SFT on answers written by the AR model (distillation).
 
+Owner decision, 2026-11-18 evening: "lets start with option 1" (two-step levels).
+
+Built in `3234f9b` (`--two-step`, off by default; 90 tests pass, 1 GPU-only skipped). At each of
+the six full-resolution levels the generator chooses every other position first, then the rest
+in a second pass that sees those picks on the canvas. 22 passes per answer instead of 16.
+Choices made here for the owner to confirm:
+- which levels: only where a level has one position per token (the owner was offered this as
+  the starting point);
+- which half goes first: even positions, a fixed split, no confidence ranking (that is option 2);
+- how the second pass sees the first: the picked codes go onto the canvas through the same
+  expand-and-filter path the tokenizer uses, and a learned sticker marks "already chosen"
+  against "still to choose";
+- grading: the first pass is graded on the half it keeps, the second on the other half; each
+  pass counts as one level in the loss, so full-resolution levels weigh double;
+- corruption: the first half's codes fed to the second pass are corrupted at that level's
+  rate, like any earlier level (the last level borrows the previous level's rate).
+
+Job `gen-2step` (6-hour cap, about $11 at most on an L40S): the pretrained 15-level generator
+from `gen-interp18`, fine-tuned with two-step levels for the same long SFT (98M tokens) as
+`gen-sftlong2`, then samples and the 200-question benchmark against the long-SFT small AR.
+Compare with ROUGE-L 0.188 (AR small 0.250) and 11.5% repeated words. Gaps to disclose: the
+two-step passes are learned in SFT only, never in pretraining; a two-step SFT step costs about
+1.7 times a one-step one; if 8,192 tokens per batch does not fit it falls back to 4,096 for
+twice the steps. Not launched yet: no L40S or H100 capacity in us-east-1 at 20:12 Central
+(none since 21:55 on 2026-11-17). The hourly check-in retries.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
