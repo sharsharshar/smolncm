@@ -718,6 +718,15 @@ two-step passes are learned in SFT only, never in pretraining; a two-step SFT st
 twice the steps. Not launched yet: no L40S or H100 capacity in us-east-1 at 20:12 Central
 (none since 21:55 on 2026-11-17). The hourly check-in retries.
 
+Owner, 2026-11-18 20:30 Central: "yeah, lets start experiments". Still no L40S (either size) or
+H100 at 20:39, so `gen-2step` stays queued and a smaller reading runs on an A10G, which has been
+available: `gen-2step-quick` (g5.xlarge, started 20:41 Central, 4-hour cap, about $4 at most).
+Same pretrained generator, two-step levels, the SHORT SFT budget (12M tokens: 3,000 steps at
+4,096 tokens, or 6,000 at 2,048 if that does not fit 24 GB), samples and the 200-question
+benchmark. Its fair baseline is the one-step model with the short SFT (`gen-interp18`): ROUGE-L
+0.157, answers 2.8 times too long, about 12% repeated words. The batch is smaller than the
+baseline's 8,192, which is a difference to disclose.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
