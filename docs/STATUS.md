@@ -845,6 +845,14 @@ Neither becomes a default. So with the 15-level schedule, long SFT, two-step, te
 guidance and candidate selection all tried, the small NCM sits at 0.19 against the same-size
 AR's 0.25 on this benchmark, about 14 times faster.
 
+Owner, 2026-11-19 evening: go ahead with the recommendation. Treat the current numbers as the
+result (small NCM about 0.19 ROUGE-L against the same-size AR's 0.25, about 14 times faster), and
+queue the scale test `gen-600m` for whenever an L40S or H100 appears: 600M tokens of
+pretraining text in one pass (36,000 steps at 16,384), the long SFT, samples and the benchmark;
+14-hour cap, about $26 at most. No capacity at 18:05 Central; the hourly check-in retries.
+If it narrows the gap, the small AR needs the same 600M tokens for a fair pair (about $7,
+the owner's call).
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
