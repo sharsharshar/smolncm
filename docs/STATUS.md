@@ -857,6 +857,36 @@ the owner's call).
 $26 at most), after about 31 hours with no L40S capacity. It ends by 13:24 Central on 2026-11-20
 at the latest.
 
+### Scale test (job `gen-600m`, finished 09:32 Central 2026-11-20, exit 0, instance terminated, 10.1 hours, about $19)
+
+Same 8-layer 15-level generator, pretrained on 600M tokens of text in one pass (all 36,000 steps
+at 16,384) instead of 150M seen twice, then the same long SFT (12,000 steps at 8,192) and the
+same 200 questions on an L40S. The small AR is the 150M one: it has NOT had the 600M tokens.
+
+| | ROUGE-L | answer length / reference | length within 1 region | repeated words | seconds per answer |
+|---|---|---|---|---|---|
+| NCM, 150M tokens (`gen-sftlong2`) | 0.188 | 1.5x | 51% | 11.5% | 0.14 |
+| NCM, 600M tokens | 0.197 | 2.9x | 51% | 8.8% | 0.14 |
+| AR small, 150M tokens | 0.250 | 3.9x | - | 3.3% | 2.05 |
+
+By reference length, 600M / 150M: 1 region 0.18 / 0.17; 2-4 regions 0.20 / 0.17; 5-8 regions
+0.22 / 0.21; 9-16 regions 0.19 / 0.18. Teacher-forced accuracy by level after SFT: 21 / 19 / 19
+/ 22 / 28 / 34 / 40 / 59 / 57 / 80 / 61 / 52 / 43 / 39 / 34% (150M: 21 / 18 / 19 / 21 / 28 / 33
+/ 39 / 57 / 56 / 79 / 59 / 50 / 42 / 38 / 33%). Sample: "I hope you're doing well. ... I am
+appreciate on your thoughts on teaching on school school. ... Let me me know if you".
+
+In words: four times the pretraining text moved ROUGE-L by under one point (0.188 to 0.197,
+inside the noise of one run on 200 questions) and code accuracy by about one point per level.
+Fewer doubled words, but answers ran longer on average. So at this model size the gap to the
+same-size AR (0.25) is not a matter of pretraining text: a quarter of the data gets NCM to the
+same place. This does not test a larger model, and the AR was not given the 600M tokens (it
+would only widen or hold the gap). `data/generator/pretrain-600m` is kept in S3.
+
+Standing result for the paper at this scale: NCM about 0.19 to 0.20 ROUGE-L against 0.25 for the
+same-size AR, about 14 times faster per answer; the schedule (fine steps) and the SFT budget are
+the two things that moved quality; two-step, corrective targets, temperatures, guidance,
+candidate selection and four times the text did not.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
