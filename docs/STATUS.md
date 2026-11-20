@@ -853,6 +853,10 @@ pretraining text in one pass (36,000 steps at 16,384), the long SFT, samples and
 If it narrows the gap, the small AR needs the same 600M tokens for a fair pair (about $7,
 the owner's call).
 
+`gen-600m` launched at 23:24 Central on 2026-11-19 (g6e.xlarge in us-east-1, 14-hour cap, about
+$26 at most), after about 31 hours with no L40S capacity. It ends by 13:24 Central on 2026-11-20
+at the latest.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
