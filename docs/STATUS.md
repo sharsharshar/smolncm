@@ -887,6 +887,33 @@ same-size AR, about 14 times faster per answer; the schedule (fine steps) and th
 the two things that moved quality; two-step, corrective targets, temperatures, guidance,
 candidate selection and four times the text did not.
 
+### Full-size runs (owner, 2026-11-20 evening: write the full-size job, keep checking for an H100, and see whether full training on an L40S is workable)
+
+Probe (job `probe-full`, L40S, 01:18 to 01:31 Central 2026-11-21, exit 0, instance terminated,
+about $0.40): the 30-layer generator on the 15-level schedule has 170.1M parameters (the AR has
+135M; the extra is the canvas projection and 15 level heads). On an L40S only 4,096 tokens per
+batch fits (8,192 and 16,384 run out of memory, in pretraining and in SFT), and it trains at
+about 6,400 tokens per second.
+
+What that means for an L40S: 600M tokens takes about 26 hours, 1B about 43 hours (about $80),
+the design's 10B about 18 days (about $800). So a full 10B run on one L40S is not workable, but
+a 600M to 1B run is: slow, cheap, and it does not depend on H100 capacity.
+
+Launched: `gen-full600` (g6e.xlarge, started 01:32 Central 2026-11-21, 34-hour cap, about $63 at
+most; ends by 11:32 Central on 2026-11-22). The 30-layer generator on the same 600M tokens
+(`data/generator/pretrain-600m`, one pass: 146,000 steps at 4,096) and the same 98M-token SFT
+(24,000 steps at 4,096) as the 8-layer `gen-600m`, then samples and the 200-question benchmark
+against the full AR (0.287). Compare with the 8-layer model on the same data: ROUGE-L 0.197.
+Only the model size differs, apart from the batch (4,096 against 16,384 / 8,192), which is a gap
+to disclose. It can be stopped at any time; checkpoints sync to S3 every five minutes.
+
+Ready for an H100 (not launched; no p5.4xlarge capacity): `gen-full-start` (3-hour cap) builds
+1B tokens of pretraining pairs (`data/generator/pretrain-1b`) and trains the 30-layer generator
+for about two hours, to measure the real H100 speed and batch size and leave a checkpoint.
+Continuing it to the full 1B tokens (scratchpad `job_gen-full.txt`, estimated 17 to 20 hours on
+one H100) waits for the owner, because the p5.4xlarge price could not be read from this
+session (the IAM user has no pricing access) and the total may be around $150 to $200.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
