@@ -922,6 +922,38 @@ benchmark as `gen-full600-sft` (g6e.xlarge, started 01:31 Central, 8-hour cap, a
 steps at 2,048 tokens per batch, the same 98M tokens. Gap to disclose: SFT batch 2,048 against 8,192 for
 the 8-layer model. Results land in the same place, `runs/gen-full600/fine-15lv-30layer`.
 
+### Full-size generator on 600M tokens (`gen-full600`, finished 06:14 Central 2026-11-22)
+
+The 30-layer generator (170.1M parameters, 15-level schedule) pretrained on the same 600M tokens as
+the 8-layer `gen-600m`, then SFT on the same 98M tokens, same 200 questions on an L40S. Steps
+finished: pretraining 146,000 of 146,000 at 4,096 tokens per batch; SFT 48,000 of 48,000 at 2,048.
+
+| | ROUGE-L | answer length / reference | length within 1 region | repeated words | seconds per answer |
+|---|---|---|---|---|---|
+| NCM 8 layers, 600M tokens (`gen-600m`) | 0.197 | 2.9x | 51% | 8.8% | 0.14 |
+| NCM 30 layers, 600M tokens | 0.220 | 1.4x | 53% | 4.5% | 0.40 |
+| AR full, 30 layers, 10B tokens | 0.287 | 1.1x | - | 0.1% | 5.16 |
+
+By reference length, NCM 30 layers / AR full: 1 region 0.20 / 0.58; 2-4 regions 0.23 / 0.27; 5-8
+regions 0.24 / 0.31; 9-16 regions 0.20 / 0.25 (8 layers: 0.18 / 0.20 / 0.22 / 0.19). Teacher-forced
+accuracy by level after SFT: 18 / 19 / 19 / 22 / 30 / 36 / 43 / 64 / 61 / 83 / 64 / 53 / 45 / 40 /
+36%. Level 0 length guess exact 34%, within one region 59%. Sample: "Alex confirms a call on Tuesday
+on Tuesday at 2:00 PM and proposes a a calendar invite ... Alex also feedback on the impact of
+engaging learners in online courses."
+
+In words: the bigger model helped more than anything since the fine-step schedule. ROUGE-L went
+from 0.197 to 0.220, which closes about a quarter of the gap to the full AR (0.090 down to 0.067),
+doubled words halved, and answers stopped running long (1.4x the reference instead of 2.9x). The
+text is still visibly broken in places and one-region answers are still far too long (7.6x). It is
+13 times faster per answer than the full AR (0.40 s against 5.16 s, 16 passes against 227).
+
+Gaps to disclose: 600M pretraining tokens against the AR's 10B; batch 4,096 against 16,384 in
+pretraining and 2,048 against 8,192 in SFT compared with the 8-layer run, so model size is not the
+only difference; 170M parameters against the AR's 135M; one run, one seed, 200 questions.
+
+Cost: about $43 for pretraining (23.1 hours) plus about $9 for the SFT relaunch (4.7 hours), about
+$52 in all on an L40S. Both instances ended themselves; nothing is running.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
