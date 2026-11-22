@@ -954,6 +954,18 @@ only difference; 170M parameters against the AR's 135M; one run, one seed, 200 q
 Cost: about $43 for pretraining (23.1 hours) plus about $9 for the SFT relaunch (4.7 hours), about
 $52 in all on an L40S. Both instances ended themselves; nothing is running.
 
+### Full-size generator on 1B tokens on an L40S (`gen-full1b`, started 14:14 Central 2026-11-22)
+
+No H100 capacity in any zone across 36 hours of hourly tries, so the 1B-token run goes on one L40S
+instead (owner's call). The 30-layer generator from scratch on 1B tokens of text in one pass
+(`data/generator/pretrain-1b`, built on the instance in about 30 minutes): pretraining 244,140 steps
+at 4,096 tokens per batch, SFT 48,000 steps at 2,048 (98M tokens), samples, benchmark against the
+full AR. Same settings as `gen-full600` apart from the amount of text, so the two runs give a clean
+600M-against-1B comparison at 30 layers. Expected about 45.5 hours of pretraining at 6,100 tokens per
+second plus about 4.5 hours of SFT, done around 16:00 Central Tuesday 2026-11-24. g6e.xlarge,
+56-hour cap, about $95 expected and $104 at most. Results in `runs/gen-full1b/fine-15lv-30layer`.
+The hourly H100 tries are stopped so an H100 run cannot start alongside it.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
