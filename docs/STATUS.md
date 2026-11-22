@@ -914,6 +914,14 @@ Continuing it to the full 1B tokens (scratchpad `job_gen-full.txt`, estimated 17
 one H100) waits for the owner, because the p5.4xlarge price could not be read from this
 session (the IAM user has no pricing access) and the total may be around $150 to $200.
 
+gen-full600 at 01:37 Central 2026-11-22: pretraining finished all 146,000 steps (598M tokens, 23 hours,
+about 6,100 tokens per second). SFT then ran out of memory at 4,096 tokens per batch after 200 steps
+(SFT rows carry the question too), so there was no SFT model and sampling and the benchmark failed. The
+instance ended itself at 00:38 Central (about 23 hours, about $43). Relaunched only SFT, samples and
+benchmark as `gen-full600-sft` (g6e.xlarge, started 01:31 Central, 8-hour cap, about $15 at most): 48,000
+steps at 2,048 tokens per batch, the same 98M tokens. Gap to disclose: SFT batch 2,048 against 8,192 for
+the 8-layer model. Results land in the same place, `runs/gen-full600/fine-15lv-30layer`.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
