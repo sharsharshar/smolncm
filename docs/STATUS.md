@@ -966,6 +966,18 @@ second plus about 4.5 hours of SFT, done around 16:00 Central Tuesday 2026-11-24
 56-hour cap, about $95 expected and $104 at most. Results in `runs/gen-full1b/fine-15lv-30layer`.
 The hourly H100 tries are stopped so an H100 run cannot start alongside it.
 
+### Queued after `gen-full1b`: the full AR on the same 1B tokens (`ar-full1b`)
+
+Owner's call (2026-11-22): let `gen-full1b` finish, then train the full 30-layer AR on the same 1B
+documents (`data/ar/pretrain-1b`, rebuilt from `data/generator/pretrain-1b`) with the same recipe:
+244,140 pretraining steps at 4,096 tokens per batch, 48,000 SFT steps at 2,048, each model's own
+default learning rate. The benchmark runs the 1B NCM against it on the same 200 questions. This
+answers whether the gap to the existing full AR (10B tokens) is data or method. Recipe choice to
+flag: the AR gets the NCM's small batches rather than the 65,536 it was trained with on the B300
+node, so that the two runs differ only in the method. g6e.xlarge, 48-hour cap, about $89 at most;
+the AR's L40S speed is not measured, so the expected time is not known yet. Launches from the hourly
+check once `gen-full1b` has ended and its result is recorded.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
