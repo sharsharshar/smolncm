@@ -978,6 +978,39 @@ node, so that the two runs differ only in the method. g6e.xlarge, 48-hour cap, a
 the AR's L40S speed is not measured, so the expected time is not known yet. Launches from the hourly
 check once `gen-full1b` has ended and its result is recorded.
 
+### Full-size generator on 1B tokens (`gen-full1b`, finished 09:32 Central 2026-11-24)
+
+Same as `gen-full600` apart from the amount of text: 30 layers, 1B tokens in one pass, then the same
+98M-token SFT, same 200 questions on an L40S. Steps finished: pretraining 244,140 of 244,140 at
+4,096 tokens per batch; SFT 48,000 of 48,000 at 2,048.
+
+| | ROUGE-L | median length / reference | length within 1 region | repeated words | seconds per answer |
+|---|---|---|---|---|---|
+| NCM 30 layers, 600M tokens | 0.220 | 1.0x | 53% | 4.5% | 0.40 |
+| NCM 30 layers, 1B tokens | 0.222 | 1.0x | 53% | 4.9% | 0.39 |
+| AR full, 30 layers, 10B tokens | 0.287 | 1.0x | - | 0.1% | 5.09 |
+
+By reference length, 1B / 600M / AR full: 1 region 0.20 / 0.20 / 0.58; 2-4 regions 0.23 / 0.23 /
+0.27; 5-8 regions 0.24 / 0.24 / 0.31; 9-16 regions 0.21 / 0.20 / 0.25. Teacher-forced accuracy by
+level after SFT: 18 / 18 / 21 / 23 / 30 / 36 / 45 / 65 / 63 / 83 / 64 / 54 / 46 / 41 / 36% (600M: 18 /
+19 / 19 / 22 / 30 / 36 / 43 / 64 / 61 / 83 / 64 / 53 / 45 / 40 / 36%). Held-out pretraining loss
+3.21 against 3.28. Level 0 length guess exact 32%, within one region 54%. Sample: "Alex confirms a
+Tuesday on Tuesday at 2:00 PM EST and PM Tuesday. She proposes a webinar and webinar ...".
+The summary file's mean length ratio reads 2.7x against 1.4x for 600M, but that is one-region
+outliers (one answer of 262 tokens to a reference under 32); the median is 1.0x for both.
+
+In words: 1B tokens did not move quality over 600M at 30 layers. Pretraining loss and code accuracy
+improved by about a point, and none of it reached the answers: ROUGE-L is the same within noise in
+every length bucket, and the text has the same doubled words and wrong-word slips. Together with the
+8-layer result (four times the text, under one point), more text alone is not closing the gap at
+this scale; model size was the lever that moved it. The equal-data AR run (`ar-full1b`, next)
+tests whether the AR would also stall at 1B tokens.
+
+Gaps to disclose: 1B pretraining tokens against the AR's 10B; batch 4,096 / 2,048 against 16,384 /
+8,192 in the 8-layer runs; 170M parameters against 135M; one run, one seed, 200 questions.
+
+Cost: 43.3 hours on one L40S, about $81. The instance ended itself.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
