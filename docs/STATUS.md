@@ -1011,6 +1011,12 @@ Gaps to disclose: 1B pretraining tokens against the AR's 10B; batch 4,096 / 2,04
 
 Cost: 43.3 hours on one L40S, about $81. The instance ended itself.
 
+`ar-full1b` launched 09:34 Central 2026-11-24 (g6e.xlarge, 48-hour cap). It reuses `data/generator/pretrain-1b`
+from `gen-full1b`, so the AR sees the same 1B tokens of documents. Measured speed: about 27,600 tokens
+per second at 4,096 per batch, 4.5 times the NCM's 6,100 on the same GPU (the NCM processes all 15
+levels, about 8 positions per text token). Expected: pretraining done around 20:00 Central, SFT and
+benchmark by about 21:30 Central today, about 12 hours and $22 in all.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
