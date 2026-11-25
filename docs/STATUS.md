@@ -1017,6 +1017,42 @@ per second at 4,096 per batch, 4.5 times the NCM's 6,100 on the same GPU (the NC
 levels, about 8 positions per text token). Expected: pretraining done around 20:00 Central, SFT and
 benchmark by about 21:30 Central today, about 12 hours and $22 in all.
 
+### Full AR on the same 1B tokens (`ar-full1b`, finished 22:20 Central 2026-11-24)
+
+The 30-layer AR (135M) on the same 1B documents as `gen-full1b`, same recipe: 244,140 pretraining
+steps at 4,096 tokens per batch, 48,000 SFT steps at 2,048. Both finished every step. Benchmarked
+against the 1B NCM on the same 200 questions on an L40S.
+
+| | ROUGE-L | median length / reference | doubled words | runs to 512-token limit | seconds per answer |
+|---|---|---|---|---|---|
+| NCM 30 layers, 1B tokens | 0.222 | 1.0x | 4.4% | 0% | 0.42 |
+| AR 30 layers, 1B tokens | 0.234 | 1.0x | 2.1% | 25% | 6.79 |
+| AR 30 layers, 10B tokens | 0.287 | 1.0x | - | 14% | 5.09 |
+
+(Doubled words here is a simple count of a word repeated straight after itself over all 200
+answers, not `rep.py`, so it is not comparable with the earlier percentages.)
+
+By reference length, NCM / AR at 1B: 1 region 0.20 / 0.30; 2-4 regions 0.23 / 0.23; 5-8 regions
+0.24 / 0.25; 9-16 regions 0.21 / 0.22. AR sample: "Alex confirms a call on Tuesday at 2:00 PM EST and
+will send a outline of the eLearning authoring tool."
+
+In words: at equal data the gap is small. The 10B AR leads the 1B NCM by 0.065; the 1B AR leads it
+by 0.012, so about four fifths of the gap is the AR's extra text, not the method. On answers longer
+than one region the two are within a point of each other; only one-region answers still favour the
+AR clearly (10 questions). The AR's text is cleaner (half the doubled words) but it fails to stop in
+a quarter of answers. The NCM is 16 times faster per answer.
+
+The caution: the AR gains from data (0.234 at 1B to 0.287 at 10B), while the NCM did not move from
+600M to 1B (0.220 to 0.222). So "mostly data" holds at 1B, but it is not yet shown that more text
+would close the rest for the NCM. An AR at 600M would show whether the AR also stalls in that range
+or whether the two methods scale differently.
+
+Gaps to disclose: the AR got the NCM's small batches (4,096 / 2,048) rather than the 65,536 it was
+trained with on the B300 node, which probably handicaps it; 135M against 170M parameters; one run,
+one seed, 200 questions.
+
+Cost: 12.8 hours on one L40S, about $24. The instance ended itself; nothing is running.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
