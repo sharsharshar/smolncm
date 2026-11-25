@@ -1053,6 +1053,16 @@ one seed, 200 questions.
 
 Cost: 12.8 hours on one L40S, about $24. The instance ended itself; nothing is running.
 
+### Full AR on the same 600M tokens (`ar-full600`, started 11:43 Central 2026-11-25)
+
+Owner's question: the NCM did not move from 600M to 1B tokens (0.220 to 0.222), so does the AR? The
+30-layer AR on the same 600M documents as `gen-full600` (`data/ar/pretrain-600m`, built on the
+instance), same recipe as `ar-full1b`: 146,000 pretraining steps at 4,096, 48,000 SFT steps at 2,048,
+then the benchmark against the 600M NCM. If the AR also barely moves from 600M to 1B, the flat NCM
+curve is this data range, not the method; if it climbs clearly, the two scale differently. No L40S
+in g6e.xlarge size was free, so it runs on a g6e.2xlarge (same GPU, more CPU, about $2.24 per hour).
+15-hour cap; expected about 9 hours and $20.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
