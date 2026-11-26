@@ -1234,6 +1234,30 @@ the NCM jobs wait for an L40S, which had no capacity in any zone all afternoon):
   SFT recipe (about 9.5 hours, $18) and MBR at 16 and 32 candidates on the best length setup.
 - `gen-pad`'s first attempt (A10G) ran out of memory after 8 minutes (about $0.15).
 
+### LLM judge and BERTScore on the 1,500 questions (`judge1500`, finished 17:07 Central, exit 0)
+
+Qwen2.5-7B-Instruct read the request, the reference and both answers, in both orders; "NCM
+preferred" is its probability that NCM's answer is better, averaged over the two orders (0.5 is a
+tie). A decisive win needs both orders to agree. BERTScore is F1 against the reference with
+roberta-large, rescaled so that unrelated text scores about 0. One A10G, about 1 hour, about $1;
+its first attempt crashed on a tokenizer API change (f133916) within minutes.
+
+| pairing | NCM preferred [95%] | NCM wins | AR wins | split | BERTScore NCM | BERTScore AR |
+|---|---|---|---|---|---|---|
+| 600M vs 600M | 0.35 [0.33, 0.36] | 12% | 45% | 43% | 0.04 | 0.12 |
+| 1B vs 1B | 0.36 [0.34, 0.37] | 12% | 41% | 48% | 0.05 | 0.09 |
+| NCM 1B vs AR 10B | 0.21 [0.19, 0.22] | 5% | 65% | 30% | 0.05 | 0.24 |
+
+In words: the judge and BERTScore both see a larger equal-data gap than ROUGE-L did. The AR wins
+decisively about three to four times as often as NCM, even though a fifth of its answers loop to
+the 512-token limit (the judge still prefers the AR on those, 0.59 to 0.41). NCM's text is
+judged less coherent: right-shaped answers with garbled words, which ROUGE-L half-credits and a
+reader does not. BERTScore near 0 for NCM means its answers are barely closer in meaning to the
+reference than unrelated text is. NCM fares worst on one-region answers (preferred 0.31) and best
+on the longest (0.39), matching the length diagnosis. Disclosures: a 7B judge with a strong lean
+toward whichever answer is shown first (0.15 to 0.24), which is why both orders are averaged and
+many verdicts split; one judge model; the reference is shown to it.
+
 ### 1,500-question eval (`eval1500`, finished 14:24 Central 2026-11-26, exit 0)
 
 The same benchmark as before on 1,500 validation questions (seed 0) instead of 200, so gaps under
