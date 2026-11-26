@@ -1099,6 +1099,17 @@ Gaps to disclose: one run, one seed, 200 questions per point; the AR used the NC
 
 Cost: 8.7 hours on a g6e.2xlarge, about $19. The instance ended itself; nothing is running.
 
+### Length-guess sweep (`len-sweep`, started 23:24 Central 2026-11-25)
+
+Why: short answers come out far too long. On the 1B NCM at the default 70% point, level 0 asks for
+more regions than needed on 60% of questions (by 2.7 regions on average when it does), BLANK trims
+only 0.7 of those, and the leftover regions get filled with text rather than pad, so a one-region
+answer comes out at 140 to 260 tokens. After BLANK and MORE, 37% of answers also end up with fewer
+regions than the reference (MORE fires on 9%). The level-0 percentile sweep from the ablation list
+(50 / 60 / 70 / 80%) never ran; this runs it, inference only, on the 1B NCM against the 1B AR on the
+same 200 questions. 70% is rerun as a repeat of the earlier 0.222. g6e.2xlarge, 4-hour cap, about
+2 hours and $5.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
