@@ -1135,6 +1135,29 @@ inference setting. 70% stays the default.
 
 Cost: 1.7 hours on a g6e.2xlarge, about $4. The instance ended itself.
 
+### Oracle length (`len-oracle`, finished 09:38 Central 2026-11-26)
+
+The 1B NCM with level 0 replaced by each reference's true region count (MORE off, BLANK still on),
+same 200 questions, against the 1B AR. Scored with `scripts/score_answers.py` (precision, recall,
+bootstrap intervals). Run on an A10G (g5.xlarge) because no L40S was free; only the timings differ.
+
+| | ROUGE-L [95%] | precision | recall | 1-region | 2-4 | 5-8 | 9-16 |
+|---|---|---|---|---|---|---|---|
+| NCM, own length guess | 0.222 [0.206, 0.237] | 0.242 | 0.236 | 0.20 | 0.23 | 0.24 | 0.21 |
+| NCM, true length | 0.228 [0.212, 0.245] | 0.263 | 0.214 | 0.25 | 0.25 | 0.25 | 0.21 |
+| AR | 0.234 [0.215, 0.254] | 0.262 | 0.246 | 0.30 | 0.23 | 0.25 | 0.22 |
+
+AR minus NCM: 0.013 [0.000, 0.026] with its own guess, 0.006 [-0.008, 0.021] with the true length.
+
+In words: a perfect length guess is worth only 0.006 overall, but 0.05 on one-region answers. It
+also exposes the bigger length fault: even on a canvas of exactly the right size, BLANK trimmed
+regions on 73 of 200 questions (1.7 regions on average), so recall fell from 0.236 to 0.214 while
+precision rose to the AR's level. BLANK cuts real content; level 0's guess is the smaller problem.
+Cutting today's answers to the reference's word count gains only 0.008 (0.222 to 0.230), so
+trailing bloat is not where most of the gap is either. Most of the remaining gap is word quality.
+
+Cost: about 35 minutes on a g5.xlarge, under $1. The instance ended itself.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
