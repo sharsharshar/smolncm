@@ -152,6 +152,24 @@ def test_teacher_labels_for_exact_blank_and_more(tiny_generator_config, tokenize
     assert inputs.level0_labels.tolist() == [1, 1, 2]
 
 
+def test_pad_regions_keep_too_big_canvases_whole_and_grade_their_padding(tiny_generator_config, tokenizer):
+    from dataclasses import replace
+
+    config = replace(tiny_generator_config, pad_regions=True)
+    batch = make_batch(config, true_regions=[2, 2, 3], canvas_regions=[2, 3, 2], prompt_lens=[4, 2, 3])
+    inputs = build_teacher_inputs(batch, tokenizer, config, corrupt=False)
+    codes = tokenizer.encode(batch.answer)
+    # The spare region is labeled with the code of an all-PAD region, never BLANK.
+    assert inputs.labels[0][1].tolist() == codes[0][1].tolist() and config.blank_id not in inputs.labels[0]
+    assert inputs.labels[0][2, 1] == config.more_id  # too small still asks for MORE
+    for level in range(1, config.num_levels):
+        per_region = config.schedule[level]
+        labels, valid = inputs.labels[level], inputs.valid[level]
+        assert valid[1].all() and labels[1].tolist() == codes[level][1].tolist(), "fine levels learn the padding"
+        assert valid[0, : 2 * per_region].all() and not valid[0, 2 * per_region :].any()
+        assert not valid[2].any(), "fine levels still never learn from MORE"
+
+
 def test_corruption_changes_the_input_canvas_but_not_the_targets(tiny_generator_config, tokenizer):
     from dataclasses import replace
 
@@ -219,6 +237,18 @@ def test_generation_grows_on_more_then_trims_on_blank(tiny_generator_config, tok
     assert (result.level0_regions, result.more_fired, result.regions) == (2, 1, 2)
     assert result.generator_passes == 1 + 2 + (config.num_levels - 1)
     assert len(result.tokens) <= 2 * config.region_size
+
+
+def test_pad_regions_never_trim_and_count_the_regions_the_answer_uses(tiny_generator_config, tokenizer):
+    from dataclasses import replace
+
+    config = replace(tiny_generator_config, pad_regions=True)
+    model = ScriptedModel(config, level0_regions=3, sketches=[[5, config.blank_id, config.blank_id]])
+    result = generate(model, tokenizer, [3, 4, 5], GREEDY)
+    assert result.level0_regions == 3
+    # No BLANK, so every fine level runs on all three regions; regions counts what holds text.
+    assert result.generator_passes == 1 + 1 + (config.num_levels - 1)
+    assert result.regions == max(1, -(-len(result.tokens) // config.region_size)) <= 3
 
 
 def test_more_only_counts_in_the_last_position(tiny_generator_config, tokenizer):

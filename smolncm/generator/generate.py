@@ -46,7 +46,7 @@ class GenerationSettings:
 class Generation:
     tokens: list[int]  # the answer, cut at the first PAD
     level0_regions: int  # canvas size level 0 (or the override) asked for
-    regions: int  # regions left after MORE and BLANK
+    regions: int  # regions left after MORE and BLANK (pad_regions: regions the answer's text fills)
     more_fired: int
     generator_passes: int
 
@@ -155,6 +155,8 @@ def _generate_one(
     else:
         tokens = word_logits.argmax(dim=-1)[0].tolist()
     end = tokens.index(config.pad_id) if config.pad_id in tokens else len(tokens)
+    if config.pad_regions:
+        regions = max(1, -(-end // config.region_size))  # the canvas is never trimmed; count what holds text
     return Generation(tokens[:end], asked, regions, more_fired, passes)
 
 
@@ -206,6 +208,8 @@ def _sketch(run: _Runner, config, regions, allow_more, settings, rng) -> tuple[T
     if not allow_more:
         logits[-1, config.more_id] = float("-inf")
     logits[: config.schedule[0], config.blank_id] = float("-inf")
+    if config.pad_regions:
+        logits[:, config.blank_id] = float("-inf")  # trained to pad spare regions, never to trim them
     return _pick(logits, settings.temperatures[0], rng), logits
 
 

@@ -14,6 +14,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from smolncm.generator.batching import CanvasMix  # noqa: E402
 from smolncm.generator.train import GeneratorTrainConfig, train_generator  # noqa: E402
 
 
@@ -39,6 +40,10 @@ def main() -> None:
     parser.add_argument("--corrective-targets", action="store_true",
                         help="ablation: grade later levels on the code that repairs the corrupted input canvas")
     parser.add_argument("--slot-sticker", action="store_true", help="ablation: learned slot-in-region vector per level")
+    parser.add_argument("--pad-regions", action="store_true",
+                        help="length fix: spare regions of a too-big SFT canvas are padded at every level, never BLANK")
+    parser.add_argument("--canvas-mix", default=None,
+                        help="SFT canvas sizes as exact,too_big,too_small,max_extra,max_fewer (default 0.6,0.25,0.15,3,2)")
     parser.add_argument("--attention", choices=("auto", "sdpa", "flex"), default=defaults.attention)
     parser.add_argument("--compile", action="store_true", help="torch.compile (decided by the runbook's timing run)")
     parser.add_argument("--deadline", type=float, default=None, help="unix time to checkpoint, evaluate and stop")
@@ -62,10 +67,16 @@ def main() -> None:
         overrides["two_step"] = True
     if args.corrective_targets:
         overrides["corrective_targets"] = True
+    if args.pad_regions:
+        overrides["pad_regions"] = True
     overrides = overrides or None
+    mix = CanvasMix()
+    if args.canvas_mix:
+        a, b, c, extra, fewer = args.canvas_mix.split(",")
+        mix = CanvasMix(float(a), float(b), float(c), int(extra), int(fewer))
     metrics = train_generator(
         train_config, args.tokenizer, args.data or Path("data/generator") / args.stage,
-        args.out or Path("checkpoints") / f"generator-{args.stage}", args.device, args.init_from, overrides,
+        args.out or Path("checkpoints") / f"generator-{args.stage}", args.device, args.init_from, overrides, mix,
     )
     print("final:", metrics)
 

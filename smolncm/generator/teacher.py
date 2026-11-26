@@ -53,8 +53,10 @@ def build_teacher_inputs(
     ids = list(tokenizer.encode(batch.answer))
     z = tokenizer.embed(batch.answer).float() if config.corrective_targets and corrupt else None
     total_regions = batch.answer.shape[1] // config.region_size
-    kept = torch.minimum(batch.canvas_regions, batch.true_regions)
     more = batch.canvas_regions < batch.true_regions
+    # With pad_regions a too-big canvas keeps its spare regions; their targets are PAD codes.
+    # (MORE rows are left out of the fine levels either way.)
+    kept = batch.canvas_regions if config.pad_regions else torch.minimum(batch.canvas_regions, batch.true_regions)
     canvas = torch.zeros(*batch.answer.shape, config.canvas_dim, device=batch.answer.device)
     canvases, valid, labels, block_levels, chosen = [], [], [], [], []
     for level, per_region in enumerate(config.schedule):
@@ -133,7 +135,9 @@ def _level1_targets(
     ids: Tensor, region_of: Tensor, batch: GeneratorBatch, more: Tensor, config: GeneratorConfig
 ) -> tuple[Tensor, Tensor]:
     valid = region_of[None] < batch.canvas_regions[:, None]
-    labels = torch.where(region_of[None] >= batch.true_regions[:, None], config.blank_id, ids)
+    spare = region_of[None] >= batch.true_regions[:, None]
+    # pad_regions: a spare region's target is its own code, the encoding of an all-PAD region.
+    labels = ids if config.pad_regions else torch.where(spare, config.blank_id, ids)
     last = torch.arange(len(region_of), device=ids.device)[None] == batch.canvas_regions[:, None] * config.schedule[0] - 1
     labels = torch.where(more[:, None] & last, config.more_id, labels)
     return valid, torch.where(valid, labels, IGNORE)

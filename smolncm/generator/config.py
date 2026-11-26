@@ -47,6 +47,11 @@ class GeneratorConfig:
     # the rest with those picks on the canvas. Positions chosen in one pass cannot see each
     # other, which is where doubled words come from; the second half can see the first.
     two_step: bool = False
+    # Length fix: on a too-big SFT canvas the spare regions stay, and every level learns to fill
+    # them with padding (level 1 with an all-PAD region's code) instead of level 1 trimming them
+    # with BLANK. Generation then never trims and the answer ends at the first PAD, so a long
+    # canvas costs padding instead of filler, and later levels can still move the end.
+    pad_regions: bool = False
 
     def __post_init__(self) -> None:
         _validate(self)
