@@ -1210,6 +1210,25 @@ both penalties is the fix, then a rerun of those two rows (about an hour on an A
 Soft decisions also differ from the reference in that the second pass of a two-step level sees hard
 picks, and the soft temperature was not tuned; one setting, one seed.
 
+Rerun with the stop token kept out of the penalties (fix 6254d44; job `decode-fix`, A10G, finished
+14:15 Central, exit 0, about 1.3 hours, about $1.30, instance ended itself). Same 500 questions and
+settings; the change against plain is paired per question:
+
+| NCM decoding | ROUGE-L [95%] | change vs plain [95%] | precision | recall | doubled words | repeated bigrams | median length |
+|---|---|---|---|---|---|---|---|
+| plain | 0.223 [0.211, 0.235] | | 0.236 | 0.235 | 6.2% | 20.7% | 1.01x |
+| adjacency penalty | 0.222 | -0.001 [-0.002, 0.000] | 0.241 | 0.233 | 5.5% | 20.0% | 1.00x |
+| frequency penalties + adjacency | 0.215 [0.204, 0.227] | -0.008 [-0.009, -0.006] | 0.237 | 0.224 | 3.1% | 12.5% | 1.00x |
+| soft decisions | 0.152 | -0.071 [-0.077, -0.065] | 0.378 | 0.127 | 37.9% | 38.4% | 1.02x |
+| soft + all penalties | 0.204 [0.192, 0.216] | -0.019 [-0.024, -0.014] | 0.255 | 0.191 | 2.6% | 8.7% | 0.89x |
+
+In words: with the bug gone, the penalties do what they are for. Doubled words halve (6.2% to 3.1%)
+and repeated word pairs fall from 21% to 13%, while ROUGE-L drops slightly, because the penalty
+mostly swaps one wrong word for another: the same garbled sentence with "combatingativity" turned
+into "loginativity". Only 30 of 500 answers are unchanged. They make the text less repetitive,
+not more correct. Soft decisions lose on every setting tried. None of the reference's decoding
+tricks closes the gap to the AR at these strengths; tuning them is not done.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
