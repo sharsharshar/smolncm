@@ -1110,6 +1110,31 @@ regions than the reference (MORE fires on 9%). The level-0 percentile sweep from
 same 200 questions. 70% is rerun as a repeat of the earlier 0.222. g6e.2xlarge, 4-hour cap, about
 2 hours and $5.
 
+### Length-guess sweep: result (`len-sweep`, finished 01:04 Central 2026-11-26)
+
+1B NCM against the 1B AR (0.234), same 200 questions; only the point where level 0's guess is taken
+changes.
+
+| level-0 point | ROUGE-L | 1-region answers | regions exact | within 1 | too few regions | too many | level 0 over | MORE fired |
+|---|---|---|---|---|---|---|---|---|
+| 50% | 0.223 | 0.22 | 18% | 58% | 40% | 42% | 46% | 10% |
+| 60% | 0.222 | 0.20 | 18% | 56% | 39% | 43% | 52% | 9% |
+| 70% (default, repeat) | 0.222 | 0.20 | 15% | 52% | 37% | 48% | 60% | 9% |
+| 80% | 0.219 | 0.20 | 19% | 50% | 30% | 51% | 68% | 6% |
+
+The 70% repeat reproduced the earlier 0.222 exactly, so generation is deterministic for a fixed
+model and questions. Seconds per answer stayed at 0.40 to 0.42.
+
+In words: where the guess is taken barely matters. Lowering it from 70% to 50% cuts level 0's
+overshoots from 60% to 46% of questions and moves "within one region" from 52% to 58%, but ROUGE-L
+stays at 0.22 and short answers stay too long (median 82 tokens for one-region references at 50%).
+Even at the lowest point level 0 still overshoots on nearly half the questions, and 40% of answers
+end with too few regions. So the problem is not the guess point: level 0's distribution is too
+spread out, and BLANK and MORE do not correct it. Fixing length needs training changes, not an
+inference setting. 70% stays the default.
+
+Cost: 1.7 hours on a g6e.2xlarge, about $4. The instance ended itself.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
