@@ -75,8 +75,10 @@ def main() -> None:
     def p_first(p: dict, a: str, b: str) -> float:
         user = (f"Request:\n{_clean(p['question'])[:LIMIT]}\n\nReference answer:\n{p['reference'][:LIMIT]}\n\n"
                 f"Answer A:\n{a[:LIMIT]}\n\nAnswer B:\n{b[:LIMIT]}\n\nWhich answer is better? Reply with A or B.")
-        ids = tok.apply_chat_template([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
-                                      add_generation_prompt=True, return_tensors="pt").to("cuda")
+        # Template to text, then tokenize: what apply_chat_template returns for tensors differs across versions.
+        text = tok.apply_chat_template([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
+                                       add_generation_prompt=True, tokenize=False)
+        ids = tok(text, return_tensors="pt", add_special_tokens=False).input_ids.to("cuda")
         logits = judge(ids).logits[0, -1, letters].float()
         return float(logits.softmax(-1)[0])
 
