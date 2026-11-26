@@ -1158,6 +1158,40 @@ trailing bloat is not where most of the gap is either. Most of the remaining gap
 
 Cost: about 35 minutes on a g5.xlarge, under $1. The instance ended itself.
 
+### 1,500-question eval (`eval1500`, finished 14:24 Central 2026-11-26, exit 0)
+
+The same benchmark as before on 1,500 validation questions (seed 0) instead of 200, so gaps under
+0.02 can be told apart from noise. Default decoding, scored with `scripts/score_answers.py`. One A10G
+(g5.xlarge), about 5.1 hours, about $5.10; the instance ended itself.
+
+| model (pretraining tokens) | ROUGE-L [95%] | precision | recall | 1-region | 2-4 | 5-8 | 9-16 | doubled words | repeated bigrams | hit 512 limit |
+|---|---|---|---|---|---|---|---|---|---|---|
+| NCM (600M) | 0.219 [0.213, 0.225] | 0.237 | 0.233 | 0.27 | 0.23 | 0.24 | 0.20 | 6.4% | 21.1% | 0% |
+| AR (600M) | 0.244 [0.237, 0.251] | 0.266 | 0.258 | 0.34 | 0.26 | 0.26 | 0.22 | 2.9% | 42.6% | 19% |
+| NCM (1B) | 0.222 [0.216, 0.228] | 0.237 | 0.239 | 0.31 | 0.22 | 0.24 | 0.20 | 6.2% | 21.0% | 0% |
+| AR (1B) | 0.237 [0.229, 0.244] | 0.261 | 0.252 | 0.36 | 0.25 | 0.25 | 0.21 | 2.9% | 45.8% | 22% |
+| AR (10B, node recipe) | 0.285 [0.277, 0.293] | 0.352 | 0.281 | 0.56 | 0.32 | 0.29 | 0.24 | 1.4% | 33.6% | 12% |
+
+Questions per length bucket: 64 / 275 / 504 / 657. Gaps, paired per question:
+
+- AR minus NCM at 600M: 0.025 [0.021, 0.030]; at 1B: 0.015 [0.010, 0.019]; AR 10B minus NCM 1B:
+  0.063 [0.057, 0.070].
+- 600M to 1B: NCM +0.003 [+0.000, +0.005]; AR -0.008 [-0.013, -0.003].
+
+In words: the 200-question numbers held up, with intervals now a third as wide. At equal data the
+AR is ahead at both sizes and the gap is real, not noise: 0.025 at 600M and 0.015 at 1B. The gap
+narrows because the AR got slightly worse with more data while NCM gained a hair, so neither model
+clearly benefits from going from 600M to 1B tokens with this recipe. The AR's lead is largest on
+one-region answers (0.36 vs 0.31 at 1B), which fits the oracle result that NCM's length handling
+costs most there. The AR's text repeats far more: a fifth of its answers loop until the 512-token
+limit, and 42-46% of its word pairs are repeats against NCM's 21%; ROUGE-L barely charges for that.
+NCM's length guess: 20% of canvases exactly right, 49% within one region, MORE used on 7%.
+
+Disclosures: NCM is 170M parameters against the AR's 135M; one run and one seed each; SFT batch
+2,048 tokens for both; the 10B AR used a different recipe (65,536-token batches on 8x B300).
+Seconds per answer here (NCM 0.6-0.75 s, AR 9.4-11.2 s) are inflated because three pairings shared
+one GPU, and the AR ran eager; use the `speed15` table below for speed.
+
 ### Speed, tokenizer ceiling and decoding sweep (`speed15`, finished 12:53 Central 2026-11-26, exit 0)
 
 One L40S (g6e.xlarge), about 3.1 hours, about $5.80. The instance ended itself.
