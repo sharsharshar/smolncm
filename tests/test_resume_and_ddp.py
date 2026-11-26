@@ -1,4 +1,5 @@
-"""Exact resume after a deadline stop, the STOP file, and real 2-process data-parallel runs."""
+"""Exact resume after a deadline stop, the STOP file, gradient accumulation, and real 2-process
+data-parallel runs."""
 
 import json
 import os
@@ -8,6 +9,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 
 from conftest import padded_answers
@@ -81,6 +83,77 @@ def test_ar_resumes_exactly_and_honours_the_stop_file(tiny_config, tmp_path):
     (tmp_path / "interrupted" / STOP_FILE).unlink()
     train_ar(config, tmp_path / "ar", tmp_path / "interrupted", "cpu", config_overrides=AR_TINY)
     assert same_weights(weights(tmp_path / "straight" / "last.pt"), weights(tmp_path / "interrupted" / "last.pt"))
+
+
+def replay_same_draw(monkeypatch, sampler_class) -> None:
+    """Every draw returns the rows a fixed rng picks, so N micro-batches are one batch N times."""
+    sample = sampler_class.sample
+    monkeypatch.setattr(sampler_class, "sample", lambda self, *args: sample(self, *args[:-1], np.random.default_rng(0)))
+
+
+def record_clipped_grads(monkeypatch) -> list:
+    """The gradients clipping receives, one entry per optimizer step (recorded before clipping)."""
+    seen, clip = [], torch.nn.utils.clip_grad_norm_
+
+    def recording(params, *args, **kwargs):
+        params = list(params)
+        seen.append([None if p.grad is None else p.grad.clone() for p in params])
+        return clip(params, *args, **kwargs)
+
+    monkeypatch.setattr(torch.nn.utils, "clip_grad_norm_", recording)
+    return seen
+
+
+def close(a: list, b: list) -> bool:
+    return len(a) == len(b) and all((x is None and y is None) or torch.allclose(x, y, atol=1e-6) for x, y in zip(a, b))
+
+
+def close_weights(a: dict, b: dict) -> bool:
+    return a.keys() == b.keys() and all(torch.allclose(a[k], b[k], atol=1e-6) for k in a)
+
+
+def test_generator_accumulating_one_batch_twice_matches_one_step(tiny_config, tmp_path, monkeypatch):
+    import smolncm.generator.train as generator_train
+    from smolncm.data.pairs import PairDataset
+
+    make_data(tiny_config, tmp_path)
+    replay_same_draw(monkeypatch, PairDataset)
+    forward, forwards = generator_train.teacher_forward, []
+
+    def same_corruption(*args, **kwargs):
+        # The canvas corruption draws from torch's global rng; reseed so both micro-batches match.
+        forwards.append(1)
+        torch.manual_seed(0)
+        return forward(*args, **kwargs)
+
+    monkeypatch.setattr(generator_train, "teacher_forward", same_corruption)
+    grads = record_clipped_grads(monkeypatch)
+    args = (tmp_path / "tokenizer.pt", tmp_path / "pairs")
+    train_generator(generator_config(steps=1), *args, tmp_path / "single", "cpu", model_overrides=GENERATOR_TINY)
+    assert len(forwards) == 1 and len(grads) == 1, "grad_accum=1 keeps one forward and one clip per step"
+    train_generator(generator_config(steps=1, grad_accum=2), *args, tmp_path / "accum", "cpu", model_overrides=GENERATOR_TINY)
+    assert len(forwards) == 3 and len(grads) == 2, "two micro-batches, clipped once"
+    assert close(grads[0], grads[1]), "the mean of two equal gradients is that gradient"
+    assert close_weights(weights(tmp_path / "single" / "last.pt"), weights(tmp_path / "accum" / "last.pt"))
+    with pytest.raises(ValueError):
+        train_generator(generator_config(grad_accum=0), *args, tmp_path / "bad", "cpu", model_overrides=GENERATOR_TINY)
+
+
+def test_ar_accumulating_one_batch_twice_matches_one_step(tiny_config, tmp_path, monkeypatch):
+    from smolncm.data.prepare_ar import TokenWindows
+
+    make_data(tiny_config, tmp_path)
+    replay_same_draw(monkeypatch, TokenWindows)
+    grads = record_clipped_grads(monkeypatch)
+    config = ARTrainConfig(stage="pretrain", steps=1, tokens_per_batch=64, seq_len=16, warmup_steps=1,
+                           eval_every=1, eval_tokens_per_batch=32, eval_batches=1)
+    train_ar(config, tmp_path / "ar", tmp_path / "single", "cpu", config_overrides=AR_TINY)
+    train_ar(replace(config, grad_accum=2), tmp_path / "ar", tmp_path / "accum", "cpu", config_overrides=AR_TINY)
+    assert len(grads) == 2, "one clip per optimizer step"
+    assert close(grads[0], grads[1]), "the mean of two equal gradients is that gradient"
+    assert close_weights(weights(tmp_path / "single" / "last.pt"), weights(tmp_path / "accum" / "last.pt"))
+    with pytest.raises(ValueError):
+        train_ar(replace(config, grad_accum=0), tmp_path / "ar", tmp_path / "bad", "cpu", config_overrides=AR_TINY)
 
 
 def run_two_processes(kind: str, root: Path) -> subprocess.CompletedProcess:

@@ -3,6 +3,7 @@ batch size, evaluation cadence, multi-GPU setup and resume, so the only differen
 
 import json
 import time
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -25,7 +26,8 @@ STOP_CHECK_EVERY = 10
 class ARTrainConfig:
     stage: str = "pretrain"  # or "sft"
     steps: int = 50_000
-    tokens_per_batch: int = 65_536  # summed over all GPUs
+    tokens_per_batch: int = 65_536  # summed over all GPUs, per micro-batch
+    grad_accum: int = 1  # micro-batches per optimizer step: a bigger effective batch on the same memory
     seq_len: int = 2048  # pretraining windows
     lr: float = 6e-4
     min_lr_ratio: float = 0.1
@@ -55,6 +57,8 @@ def train_ar(
     starts from the pretraining checkpoint. Returns the last evaluation (rank 0)."""
     if train_config.stage not in ("pretrain", "sft"):
         raise ValueError(f"stage must be pretrain or sft, got {train_config.stage!r}")
+    if train_config.grad_accum < 1:
+        raise ValueError(f"grad_accum must be at least 1, got {train_config.grad_accum}")
     run, device = init_distributed(device)
     torch.manual_seed(train_config.seed)  # same initial weights on every rank and every rerun
     model = LlamaForCausalLM.from_pretrained(init_from) if init_from else build_ar(ar_config(**(config_overrides or {})))
@@ -84,20 +88,28 @@ def train_ar(
         rng = seed_step(train_config.seed, run, step)
         for group in optimizer.param_groups:
             group["lr"] = lr_at(step - 1, train_config)
-        batch = _to(sample(rng), device)
         model.train()
-        with autocast:
-            loss = net(input_ids=batch.input_ids, attention_mask=batch.attention_mask, labels=batch.labels).loss
-        loss.backward()
+        losses = []
+        for micro in range(train_config.grad_accum):
+            # Micro-batches draw one after another from the step's rng, so resume stays exact.
+            batch = _to(sample(rng), device)
+            # Syncing gradients across GPUs once, on the last micro-batch, is enough for their sum.
+            sync = nullcontext() if run.world == 1 or micro == train_config.grad_accum - 1 else net.no_sync()
+            with sync:
+                with autocast:
+                    loss = net(input_ids=batch.input_ids, attention_mask=batch.attention_mask, labels=batch.labels).loss
+                (loss / train_config.grad_accum).backward()  # mean over micro-batches
+            losses.append(loss.detach())
+            seen += int(batch.attention_mask.sum()) * run.world
         torch.nn.utils.clip_grad_norm_(model.parameters(), train_config.grad_clip)
         optimizer.step()
         optimizer.zero_grad(set_to_none=True)
-        seen += int(batch.attention_mask.sum()) * run.world
 
         stop = step % STOP_CHECK_EVERY == 0 and should_stop(train_config.deadline, out_dir, run, device)
         last = stop or step == train_config.steps
         if run.main and step % train_config.log_every == 0:
-            log_jsonl(log_path, {"step": step, "loss": round(loss.item(), 4), "lr": optimizer.param_groups[0]["lr"],
+            log_jsonl(log_path, {"step": step, "loss": round(torch.stack(losses).mean().item(), 4),
+                                 "lr": optimizer.param_groups[0]["lr"],
                                  "tokens_per_s": int(seen / (time.perf_counter() - start))})
         if run.main and (step % train_config.checkpoint_every == 0 or last):
             save_atomic({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "step": step,

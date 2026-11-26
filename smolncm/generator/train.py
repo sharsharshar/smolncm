@@ -6,6 +6,7 @@ Runs on one GPU, or data-parallel on several with torchrun. Resumes exactly from
 """
 
 import time
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
@@ -31,7 +32,8 @@ STOP_CHECK_EVERY = 10  # steps between deadline checks (each check syncs the ran
 class GeneratorTrainConfig:
     stage: str = "pretrain"  # or "sft"
     steps: int = 50_000
-    tokens_per_batch: int = 65_536  # canvas plus prompt tokens, summed over all GPUs
+    tokens_per_batch: int = 65_536  # canvas plus prompt tokens, summed over all GPUs, per micro-batch
+    grad_accum: int = 1  # micro-batches per optimizer step: a bigger effective batch on the same memory
     lr: float = 6e-4
     min_lr_ratio: float = 0.1
     warmup_steps: int = 1_000
@@ -73,6 +75,8 @@ def train_generator(
 ) -> dict:
     """Train one stage. SFT normally starts from the pretraining checkpoint (init_from).
     Returns the last evaluation (on rank 0; {} on the other ranks)."""
+    if train_config.grad_accum < 1:
+        raise ValueError(f"grad_accum must be at least 1, got {train_config.grad_accum}")
     run, device = init_distributed(device)
     torch.manual_seed(train_config.seed)  # same initial weights on every rank and every rerun
     tokenizer = load_tokenizer(tokenizer_path, device)
@@ -110,32 +114,39 @@ def train_generator(
         rng = seed_step(train_config.seed, run, step)
         for group in optimizer.param_groups:
             group["lr"] = lr_at(step - 1, train_config)
-        pairs = train_data.sample(per_rank, config.pad_id, rng)
-        batch = to_device(to_generator_batch(pairs, train_config.stage, config.max_regions, config.pad_id, rng, mix), device)
-        if train_config.drop_prompts:
-            batch = replace(batch, prompt_len=torch.zeros_like(batch.prompt_len))
-        with autocast:
-            output, inputs = teacher_forward(net, tokenizer, batch, corrupt=True, attention=attention)
-            loss = generator_loss(output, inputs, weighting=config.loss_weighting)
-            total = loss.total
-            if loss.level0 is None and output.level0_logits is not None:
-                # Pretraining never grades level 0, but every parameter must take part in
-                # the graph for multi-GPU gradient syncing; this adds exactly zero.
-                total = total + 0.0 * output.level0_logits.sum()
-        total.backward()
+        losses = []
+        for micro in range(train_config.grad_accum):
+            # Micro-batches draw one after another from the step's rng, so resume stays exact.
+            pairs = train_data.sample(per_rank, config.pad_id, rng)
+            batch = to_device(to_generator_batch(pairs, train_config.stage, config.max_regions, config.pad_id, rng, mix), device)
+            if train_config.drop_prompts:
+                batch = replace(batch, prompt_len=torch.zeros_like(batch.prompt_len))
+            # Syncing gradients across GPUs once, on the last micro-batch, is enough for their sum.
+            sync = nullcontext() if run.world == 1 or micro == train_config.grad_accum - 1 else net.no_sync()
+            with sync:
+                with autocast:
+                    output, inputs = teacher_forward(net, tokenizer, batch, corrupt=True, attention=attention)
+                    loss = generator_loss(output, inputs, weighting=config.loss_weighting)
+                    total = loss.total
+                    if loss.level0 is None and output.level0_logits is not None:
+                        # Pretraining never grades level 0, but every parameter must take part in
+                        # the graph for multi-GPU gradient syncing; this adds exactly zero.
+                        total = total + 0.0 * output.level0_logits.sum()
+                (total / train_config.grad_accum).backward()  # mean over micro-batches
+            losses.append(loss)
+            seen += (batch.answer.numel() + int(batch.prompt_len.sum())) * run.world
         torch.nn.utils.clip_grad_norm_(model.parameters(), train_config.grad_clip)
         optimizer.step()
         optimizer.zero_grad(set_to_none=True)
-        seen += (batch.answer.numel() + int(batch.prompt_len.sum())) * run.world
 
         stop = step % STOP_CHECK_EVERY == 0 and should_stop(train_config.deadline, out_dir, run, device)
         last = stop or step == train_config.steps
         if run.main and step % train_config.log_every == 0:
             log_jsonl(log_path, {
                 "step": step,
-                "loss": round(loss.total.item(), 4),
-                "levels": [None if part is None else round(part.item(), 4) for part in loss.levels],
-                "level0": None if loss.level0 is None else round(loss.level0.item(), 4),
+                "loss": _mean([loss.total for loss in losses]),
+                "levels": [_mean(parts) for parts in zip(*(loss.levels for loss in losses))],
+                "level0": _mean([loss.level0 for loss in losses]),
                 "lr": optimizer.param_groups[0]["lr"],
                 "tokens_per_s": int(seen / (time.perf_counter() - start)),
             })
@@ -155,6 +166,12 @@ def train_generator(
     barrier(run)
     shutdown(run)
     return metrics
+
+
+def _mean(parts: list) -> float | None:
+    """Mean over the micro-batches that graded this part (a part can be ungraded, as level 0 is in pretraining)."""
+    graded = [part.item() for part in parts if part is not None]
+    return round(sum(graded) / len(graded), 4) if graded else None
 
 
 def _val_batches(val_data: PairDataset, train_config: GeneratorTrainConfig, config: GeneratorConfig,

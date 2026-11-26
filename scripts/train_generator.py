@@ -26,7 +26,9 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=None, help="default: checkpoints/generator-<stage>")
     parser.add_argument("--init-from", type=Path, default=None)
     parser.add_argument("--steps", type=int, default=defaults.steps)
-    parser.add_argument("--tokens-per-batch", type=int, default=defaults.tokens_per_batch)
+    parser.add_argument("--tokens-per-batch", type=int, default=defaults.tokens_per_batch, help="per micro-batch")
+    parser.add_argument("--grad-accum", type=int, default=defaults.grad_accum,
+                        help="micro-batches per optimizer step; effective batch is grad-accum x tokens-per-batch")
     parser.add_argument("--lr", type=float, default=defaults.lr)
     parser.add_argument("--warmup-steps", type=int, default=defaults.warmup_steps)
     parser.add_argument("--eval-every", type=int, default=defaults.eval_every)
@@ -48,8 +50,8 @@ def main() -> None:
     if args.stage == "sft" and args.init_from is None:
         print("warning: SFT without --init-from trains from scratch", file=sys.stderr)
     train_config = replace(
-        defaults, stage=args.stage, steps=args.steps, tokens_per_batch=args.tokens_per_batch, lr=args.lr,
-        warmup_steps=min(args.warmup_steps, args.steps), eval_every=args.eval_every,
+        defaults, stage=args.stage, steps=args.steps, tokens_per_batch=args.tokens_per_batch, grad_accum=args.grad_accum,
+        lr=args.lr, warmup_steps=min(args.warmup_steps, args.steps), eval_every=args.eval_every,
         eval_tokens_per_batch=args.eval_tokens_per_batch, attention=args.attention, compile=args.compile,
         deadline=args.deadline, checkpoint_every=args.checkpoint_every, resume=not args.no_resume,
     )
