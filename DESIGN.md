@@ -97,6 +97,9 @@ generator:
 - classifier-free guidance strength, mbr candidates (inference only)
 - training canvas mix (exact / too big / too small): **60 / 25 / 15** / others. too big beats too small because level 0 leans long, so that's what level 1 mostly sees ("more will just be used as a crutch rather than a neat mechanism" if too-small is too common)
 - on-policy length stage: off / on
+- spare regions on a too-big canvas: **BLANK trims them at level 1** / every level pads them and nothing gets trimmed (with a 40 / 45 / 15 mix reaching 8 regions too big)
+- region-autoregressive ncm as a baseline: one region at a time, the text so far in the prompt, no level 0 / BLANK / MORE
+- sft batch: **2,048 tokens per step** / 131,072 by gradient accumulation (the 10b ar's sft recipe)
 - generator shape: **matched to ar (30 x 576)** / paper-like (~12 x 768, same params)
 - code corruption: mean rate **0.5** (paper's pick), **decreasing across levels** / flat / off
 - loss weighting: every code equal / **every level equal** / coarse levels even more
