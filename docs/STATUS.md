@@ -1158,6 +1158,58 @@ trailing bloat is not where most of the gap is either. Most of the remaining gap
 
 Cost: about 35 minutes on a g5.xlarge, under $1. The instance ended itself.
 
+### Speed, tokenizer ceiling and decoding sweep (`speed15`, finished 12:53 Central 2026-11-26, exit 0)
+
+One L40S (g6e.xlarge), about 3.1 hours, about $5.80. The instance ended itself.
+
+Speed, random weights, fixed answer lengths, bf16, AR compiled with a static KV cache (its fastest
+setting here), seconds per batch:
+
+| batch | tokens | NCM | AR | AR / NCM |
+|---|---|---|---|---|
+| 1 | 32 | 0.30 | 0.28 | 0.9 |
+| 1 | 128 | 0.29 | 1.13 | 3.8 |
+| 1 | 512 | 0.31 | 4.61 | 15.1 |
+| 16 | 512 | 0.97 | 4.82 | 5.0 |
+| 64 | 128 | 0.92 | 1.43 | 1.5 |
+| 64 | 512 | 3.83 | 5.72 | 1.5 |
+
+In words: one user at a time, NCM's time barely moves with answer length (16 passes either way)
+while the AR's grows with every token, so the lead is zero for a one-region answer and 15x at 512
+tokens. With 64 questions at once the GPU is busy either way and the lead shrinks to 1.5x. The
+"15x per answer" figure from the benchmarks was against eager AR at batch 1; it holds only for
+long answers.
+
+Tokenizer ceiling, the same 1,500 validation answers the eval uses: the frozen tokenizer rebuilds
+99.93% of tokens (numbers 100%, capitalized words 99.90%, region seams 99.92%), 93.1% of answers
+word for word, every answer's end in the right place, and ROUGE-L 0.998 against the original. The
+tokenizer is not what limits NCM; what it loses is worth under 0.002 ROUGE-L.
+
+Decoding sweep, 1B NCM against the 1B AR, 500 validation questions (seed 0), settings from the
+HazyResearch reference (soft temperature 1.0; frequency penalty 2.0 and deficit 1.0 with an
+allowance from the SFT training canvases; adjacency 5,4,0.5):
+
+| NCM decoding | ROUGE-L [95%] | precision | recall | doubled words | repeated bigrams | median length |
+|---|---|---|---|---|---|---|
+| plain | 0.223 [0.211, 0.235] | 0.236 | 0.235 | 6.2% | 20.7% | 1.01x |
+| adjacency penalty | 0.222 [0.210, 0.234] | 0.241 | 0.233 | 5.5% | 20.0% | 1.00x |
+| soft decisions | 0.152 [0.139, 0.165] | 0.378 | 0.127 | 37.9% | 38.4% | 1.02x |
+| frequency penalties | 0.089 [0.075, 0.104] | 0.267 | 0.079 | 1.0% | 2.3% | 0.01x |
+| soft + all penalties | 0.064 [0.052, 0.077] | 0.296 | 0.047 | 0.4% | 0.5% | 0.00x |
+
+The AR scored 0.234 on these questions; AR minus plain NCM is 0.011 [0.004, 0.019].
+
+In words: the adjacency penalty trims doubled words a little (6.2% to 5.5%) and changes nothing
+else. Soft decisions hurt badly: short answers survive, but longer ones fill with doubled words and
+runs of blank lines. The frequency penalties look like a bug in my port rather than a finding:
+half the answers came out three tokens or shorter while the canvas size was unchanged, so the
+answer is ending at an early PAD. The code confirms the cause: PAD is counted in the allowance and
+is the most common canvas word, and the deficit adds deficit x (PAD's expected count) to PAD's
+logit at the first positions, which on a long canvas outweighs any real word. Excluding PAD from
+both penalties is the fix, then a rerun of those two rows (about an hour on an A10G, about $1).
+Soft decisions also differ from the reference in that the second pass of a two-step level sees hard
+picks, and the soft temperature was not tuned; one setting, one seed.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
