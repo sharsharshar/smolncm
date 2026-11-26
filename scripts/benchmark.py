@@ -84,6 +84,8 @@ def main() -> None:
     parser.add_argument("--frequency-allowance", type=Path, default=None,
                         help="NCM word picker: pair dataset (e.g. data/generator/sft/train) whose canvas words, "
                              "PAD included, give each word's expected share; without it every use is penalized")
+    parser.add_argument("--models", default="ncm,ar",
+                        help="which models to answer with; one alone skips the other's answers (AR's take ~10 s each)")
     parser.add_argument("--max-new-tokens", type=int, default=512, help="AR limit; NCM's max is max_regions x region")
     parser.add_argument("--warmup", type=int, default=3, help="untimed answers first (kernels, caches)")
     parser.add_argument("--out", type=Path, default=Path("runs/bench/latest"))
@@ -92,10 +94,12 @@ def main() -> None:
 
     from transformers import LlamaForCausalLM
 
+    models = set(args.models.split(","))
     text = load_text_tokenizer()
     tokenizer = load_tokenizer(args.tokenizer, args.device).eval()
+    # NCM's config still sets the question sample (pad id) and the length buckets when only AR runs.
     ncm = load_generator(args.ncm, args.device).eval()
-    ar = LlamaForCausalLM.from_pretrained(args.ar).to(args.device).eval()
+    ar = LlamaForCausalLM.from_pretrained(args.ar).to(args.device).eval() if "ar" in models else None
     pad_id, region = ncm.config.pad_id, ncm.config.region_size
     questions = sample_questions(PairDataset(args.data), args.n, pad_id, args.seed)
     temperatures = None
@@ -112,8 +116,10 @@ def main() -> None:
                   adjacency_penalty=tuple(float(v) for v in args.adjacency_penalty.split(",") if v),
                   frequency_allowance=allowance)
     for prompt, _ in questions[: args.warmup]:
-        ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=0, **picker), args.device)
-        timed_ar_answer(ar, prompt, 32, args.device)
+        if "ncm" in models:
+            ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=0, **picker), args.device)
+        if ar is not None:
+            timed_ar_answer(ar, prompt, 32, args.device)
 
     args.out.mkdir(parents=True, exist_ok=True)
     answers = []
@@ -123,23 +129,24 @@ def main() -> None:
             settings = GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=qid, **picker)
             if args.oracle_length:
                 settings = oracle_settings(settings, len(reference), region, ncm.config.max_regions)
-            gen, seconds = ncm_answer(ncm, tokenizer, prompt, settings, args.device)
-            ncm_text = text.decode(gen.tokens)
-            ar_tokens, passes, hit_limit, ar_seconds = timed_ar_answer(ar, prompt, args.max_new_tokens, args.device)
-            ar_text = text.decode(ar_tokens)
-            pair = [
-                Answer("ncm", qid, ncm_text, len(reference), len(gen.tokens), seconds, gen.generator_passes,
-                       rouge_l(ncm_text, ref_text), gen.regions, gen.level0_regions, gen.more_fired),
-                Answer("ar", qid, ar_text, len(reference), len(ar_tokens), ar_seconds, passes,
-                       rouge_l(ar_text, ref_text), hit_limit=hit_limit),
-            ]
+            pair = []
+            if "ncm" in models:
+                gen, seconds = ncm_answer(ncm, tokenizer, prompt, settings, args.device)
+                ncm_text = text.decode(gen.tokens)
+                pair.append(Answer("ncm", qid, ncm_text, len(reference), len(gen.tokens), seconds, gen.generator_passes,
+                                   rouge_l(ncm_text, ref_text), gen.regions, gen.level0_regions, gen.more_fired))
+            if ar is not None:
+                ar_tokens, passes, hit_limit, ar_seconds = timed_ar_answer(ar, prompt, args.max_new_tokens, args.device)
+                ar_text = text.decode(ar_tokens)
+                pair.append(Answer("ar", qid, ar_text, len(reference), len(ar_tokens), ar_seconds, passes,
+                                   rouge_l(ar_text, ref_text), hit_limit=hit_limit))
             for a in pair:
                 rows.write(json.dumps({**asdict(a), "question": text.decode(prompt), "reference": ref_text}) + "\n")
             answers += pair
             if (qid + 1) % 25 == 0 or qid + 1 == len(questions):
                 s = summarize(answers, region)
-                print(f"{qid + 1}/{len(questions)}  ROUGE-L ncm {s['ncm']['rouge_l']:.3f} ar {s['ar']['rouge_l']:.3f}  "
-                      f"s/answer ncm {s['ncm']['mean_seconds']:.2f} ar {s['ar']['mean_seconds']:.2f}", flush=True)
+                print(f"{qid + 1}/{len(questions)}  " + "  ".join(
+                    f"{m} ROUGE-L {v['rouge_l']:.3f} s/answer {v['mean_seconds']:.2f}" for m, v in s.items()), flush=True)
 
     summary = {"settings": {k: str(v) for k, v in vars(args).items()}, "device": torch.cuda.get_device_name()
                if args.device.startswith("cuda") else "cpu", "models": summarize(answers, region),
