@@ -68,6 +68,22 @@ def main() -> None:
     parser.add_argument("--oracle-length", action="store_true",
                         help="NCM: replace level 0 with the reference's true region count (MORE off), to measure "
                              "what a perfect length guess is worth")
+    parser.add_argument("--soft-decisions", action="store_true",
+                        help="NCM: each level adds its codebook mixture to the canvas instead of the picked code")
+    parser.add_argument("--soft-temperature", type=float, default=1.0,
+                        help="NCM soft-decision mixture temperature, separate from --temperatures")
+    parser.add_argument("--frequency-penalty", type=float, default=0.0,
+                        help="NCM word picker: logit cost per use of a word past its allowance (reference: 2.0 xsum, "
+                             "11.5 lm1b, both with an allowance)")
+    parser.add_argument("--frequency-deficit", type=float, default=0.0,
+                        help="NCM word picker: boost for words under their allowance; needs --frequency-penalty and "
+                             "--frequency-allowance (reference: 1.0 xsum, 2.0 lm1b)")
+    parser.add_argument("--adjacency-penalty", default="",
+                        help="NCM word picker: strength[,window[,decay]] cost on recent words (reference: 5,4,0.5 "
+                             "xsum, 10,4,0.5 lm1b)")
+    parser.add_argument("--frequency-allowance", type=Path, default=None,
+                        help="NCM word picker: pair dataset (e.g. data/generator/sft/train) whose canvas words, "
+                             "PAD included, give each word's expected share; without it every use is penalized")
     parser.add_argument("--max-new-tokens", type=int, default=512, help="AR limit; NCM's max is max_regions x region")
     parser.add_argument("--warmup", type=int, default=3, help="untimed answers first (kernels, caches)")
     parser.add_argument("--out", type=Path, default=Path("runs/bench/latest"))
@@ -86,8 +102,17 @@ def main() -> None:
     if args.temperatures is not None:
         first = [float(t) for t in args.temperatures.split(",")]
         temperatures = tuple(first + [0.0] * ncm.config.num_levels)[: ncm.config.num_levels]
+    allowance = None
+    if args.frequency_allowance is not None:
+        counts = sum(np.bincount(g.canvas.reshape(-1), minlength=ncm.config.vocab_size)
+                     for g in PairDataset(args.frequency_allowance).groups)
+        allowance = torch.tensor(counts / counts.sum(), dtype=torch.float64, device=args.device)
+    picker = dict(soft_decisions=args.soft_decisions, soft_temperature=args.soft_temperature,
+                  frequency_penalty=args.frequency_penalty, frequency_deficit=args.frequency_deficit,
+                  adjacency_penalty=tuple(float(v) for v in args.adjacency_penalty.split(",") if v),
+                  frequency_allowance=allowance)
     for prompt, _ in questions[: args.warmup]:
-        ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=0), args.device)
+        ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=0, **picker), args.device)
         timed_ar_answer(ar, prompt, 32, args.device)
 
     args.out.mkdir(parents=True, exist_ok=True)
@@ -95,7 +120,7 @@ def main() -> None:
     with (args.out / "answers.jsonl").open("w") as rows:
         for qid, (prompt, reference) in enumerate(questions):
             ref_text = text.decode(reference)
-            settings = GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=qid)
+            settings = GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=qid, **picker)
             if args.oracle_length:
                 settings = oracle_settings(settings, len(reference), region, ncm.config.max_regions)
             gen, seconds = ncm_answer(ncm, tokenizer, prompt, settings, args.device)

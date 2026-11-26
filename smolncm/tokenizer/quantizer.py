@@ -162,8 +162,20 @@ class MultiscaleQuantizer(nn.Module):
         if not 1 <= len(ids) <= self.num_levels:
             raise ValueError(f"need between 1 and {self.num_levels} levels of codes, got {len(ids)}")
         with _full_precision(ids[0].device):
-            parts = [self.shape(level, self.up(level, F.embedding(level_ids, self.codebook(level))))
-                     for level, level_ids in enumerate(ids)]
+            return self.canvas_from_codes([F.embedding(level_ids, self.codebook(level)) for level, level_ids in enumerate(ids)])
+
+    @torch.no_grad()
+    def canvas_from_codes(self, codes: Sequence[Tensor]) -> Tensor:
+        """Like canvas_from_ids, from code vectors (B, n_k, d) at each level's positions.
+
+        Generation's soft decisions pass probability-weighted mixtures of codebook entries here.
+        Expanding is linear and the level filter is affine, so a mixture's canvas equals the
+        same mixture of the entries' canvases.
+        """
+        if not 1 <= len(codes) <= self.num_levels:
+            raise ValueError(f"need between 1 and {self.num_levels} levels of codes, got {len(codes)}")
+        with _full_precision(codes[0].device):
+            parts = [self.shape(level, self.up(level, level_codes.float())) for level, level_codes in enumerate(codes)]
         if len({part.shape for part in parts}) != 1:
             raise ValueError("code levels describe different lengths; check the IDs come from one encoding")
         return torch.stack(parts).sum(dim=0)

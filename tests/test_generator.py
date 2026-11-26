@@ -556,3 +556,109 @@ def test_the_most_agreed_candidate_is_kept():
 
     assert most_agreed([[1, 2, 3, 4], [9, 9, 9], [1, 2, 3, 5], [1, 2, 7, 4]]) == 0
     assert most_agreed([[5, 6]]) == 0
+
+
+def _interpolating_setup(tiny_config):
+    from dataclasses import replace
+
+    from smolncm.generator import GeneratorConfig
+
+    tok_config = replace(tiny_config, schedule=(1, 2, 3, 4, 6, 8), codebook_sizes=(32,) * 6, interpolate=True,
+                         level_filter=True)
+    tok = NCMTokenizer(tok_config).eval()
+    tok.init_codebooks(padded_answers(tok_config, batch=16, regions=4, seed=0))
+    config = GeneratorConfig.for_tokenizer(tok_config, dim=32, layers=2, heads=4, kv_heads=2, ffn_dim=64)
+    torch.manual_seed(0)
+    return tok, config, NCMGenerator(config).eval()
+
+
+def test_soft_decisions_and_penalties_are_off_by_default():
+    settings = GenerationSettings()
+    assert not settings.soft_decisions
+    assert settings.frequency_penalty == 0.0 and settings.frequency_deficit == 0.0
+    assert settings.adjacency_penalty == () and settings.frequency_allowance is None
+
+
+def test_soft_decisions_at_a_tiny_soft_temperature_match_hard_decisions(tiny_config):
+    # Through interpolation and the level filter: the mixture collapses onto the argmax code,
+    # so every canvas and the decoded words must come out as with hard picks.
+    from dataclasses import replace
+
+    tok, config, model = _interpolating_setup(tiny_config)
+    for prompt in ([3, 4, 5], [7], [1, 2, 3, 4, 5, 6]):
+        hard = GenerationSettings(seed=0, temperatures=(0.0,) * config.num_levels)
+        a = generate(model, tok, prompt, hard)
+        b = generate(model, tok, prompt, replace(hard, soft_decisions=True, soft_temperature=1e-6))
+        assert (a.tokens, a.regions, a.generator_passes) == (b.tokens, b.regions, b.generator_passes)
+
+
+def test_a_mixture_of_codes_builds_the_mixture_of_their_canvases(tiny_config):
+    # Expanding is linear and the level filter affine, so a soft code's canvas is exactly the
+    # probability-weighted canvas of the entries it mixes, as in the reference.
+    tok, config, _ = _interpolating_setup(tiny_config)
+    q, generator = tok.quantizer, torch.Generator().manual_seed(0)
+    a = [torch.randint(0, 32, (1, 2 * per), generator=generator) for per in config.schedule]
+    b = [torch.randint(0, 32, (1, 2 * per), generator=generator) for per in config.schedule]
+    codes = lambda ids: [q.codebook(level)[i] for level, i in enumerate(ids)]  # noqa: E731
+    assert torch.equal(q.canvas_from_codes(codes(a)), q.canvas_from_ids(a))
+    mixed = [0.3 * x + 0.7 * y for x, y in zip(codes(a), codes(b))]
+    assert torch.allclose(q.canvas_from_codes(mixed), 0.3 * q.canvas_from_ids(a) + 0.7 * q.canvas_from_ids(b), atol=1e-5)
+
+
+def test_soft_decisions_keep_blank_and_more_working(tiny_generator_config, tokenizer):
+    from dataclasses import replace
+
+    config = tiny_generator_config
+    soft = replace(GREEDY, soft_decisions=True)
+    model = ScriptedModel(config, level0_regions=2, sketches=[[5, config.more_id], [5, 6, config.blank_id, 7]])
+    result = generate(model, tokenizer, [3, 4, 5], soft)
+    assert (result.level0_regions, result.more_fired, result.regions) == (2, 1, 2)
+    with pytest.raises(ValueError):
+        generate(model, tokenizer, [3], replace(soft, soft_temperature=0.0))
+
+
+def test_soft_level_code_is_the_probability_weighted_codebook_average():
+    from smolncm.generator.generate import soft_codes
+
+    codebook = torch.tensor([[1.0, 0.0], [0.0, 1.0]])
+    logits = torch.tensor([[0.0, 0.0, 50.0, 50.0]])  # two extra options past the codebook (BLANK, MORE)
+    assert torch.allclose(soft_codes(logits, codebook, 1.0), torch.tensor([[0.5, 0.5]]))
+    sharp = soft_codes(torch.tensor([[0.0, 1.0]]), codebook, 0.5)
+    assert torch.allclose(sharp, (torch.tensor([0.0, 2.0]).softmax(-1) @ codebook)[None])
+
+
+def test_penalized_picking_follows_the_reference_rule():
+    from smolncm.generator.generate import penalized_argmax
+
+    logits = torch.tensor([[3.0, 2.0, 0.0]]).repeat(4, 1)
+    off = penalized_argmax(logits, 0.0, 0.0, (), None, stop_id=None)
+    assert torch.equal(off, logits.argmax(-1))
+    # Each earlier use of a token costs `frequency` per use: token 0 wins, then loses to token 1 (3 - 1.5 < 2), ...
+    assert penalized_argmax(logits, 1.5, 0.0, (), None, stop_id=None).tolist() == [0, 1, 0, 1]
+    # An allowance (expected share x length) is free; only uses past it are penalized.
+    allowance = torch.tensor([0.5, 0.25, 0.25])
+    assert penalized_argmax(logits, 1.5, 0.0, (), allowance, stop_id=None).tolist() == [0, 0, 0, 1]
+    # The deficit pulls up tokens still under their allowance, more strongly early on.
+    assert penalized_argmax(logits, 1.5, 4.0, (), torch.tensor([0.0, 0.0, 1.0]), stop_id=None)[0] == 2
+    # Adjacency: the last `window` tokens cost strength x decay^distance, newest first.
+    assert penalized_argmax(logits, 0.0, 0.0, (1.5,), None, stop_id=None).tolist() == [0, 1, 0, 1]
+    close = torch.tensor([[3.0, 2.6, 2.4]]).repeat(4, 1)
+    assert penalized_argmax(close, 0.0, 0.0, (2.0, 1), None, stop_id=None).tolist() == [0, 1, 0, 1]
+    assert penalized_argmax(close, 0.0, 0.0, (2.0, 2, 0.5), None, stop_id=None).tolist() == [0, 1, 2, 0]
+    # Positions after the stop token are never used, so picking stops there.
+    stopping = penalized_argmax(torch.tensor([[0.0, 1.0, 0.0], [5.0, 0.0, 0.0], [0.0, 0.0, 9.0]]), 1.0, 0.0, (), None, stop_id=0)
+    assert stopping.tolist()[:2] == [1, 0]
+
+
+def test_frequency_penalty_cuts_repeats_in_generated_answers(tiny_config):
+    from dataclasses import replace
+
+    tok, config, model = _interpolating_setup(tiny_config)
+    plain = GenerationSettings(seed=0, regions_override=4, max_more=0, temperatures=(0.0,) * config.num_levels)
+
+    def repeats(tokens):
+        return len(tokens) - len(set(tokens))
+
+    a = generate(model, tok, [3, 4, 5], plain)
+    b = generate(model, tok, [3, 4, 5], replace(plain, frequency_penalty=50.0))
+    assert repeats(a.tokens) > 0 and repeats(b.tokens) < repeats(a.tokens)

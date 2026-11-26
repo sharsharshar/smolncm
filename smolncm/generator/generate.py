@@ -26,6 +26,20 @@ class GenerationSettings:
     guidance: float = 1.0
     # Write this many answers (seeds seed, seed + 1, ...) and keep the one the others agree with most.
     candidates: int = 1
+    # Soft decisions (the NCM reference's soft_decisions): every level adds the softmax(logits /
+    # soft_temperature)-weighted average of its codebook to the canvas instead of the picked entry,
+    # and the words are decoded from that canvas. Picked ids still decide BLANK and MORE.
+    soft_decisions: bool = False
+    soft_temperature: float = 1.0  # separate from the sampling temperatures
+    # The reference's penalized word picker, on the decoder's output, left to right. A word used
+    # past its allowance loses frequency_penalty per extra use; frequency_deficit (only with an
+    # allowance and a frequency penalty) favours words still under theirs, most at the start;
+    # adjacency_penalty (strength, window = 1, decay = 1.0) docks the last `window` words by
+    # strength * decay ** distance. frequency_allowance: each word's expected share of a canvas.
+    frequency_penalty: float = 0.0
+    frequency_deficit: float = 0.0
+    adjacency_penalty: tuple[float, ...] = ()
+    frequency_allowance: Tensor | None = None
 
 
 @dataclass(frozen=True)
@@ -82,6 +96,10 @@ def _generate_one(
     if len(temperatures) != config.num_levels:
         raise ValueError(f"need one temperature per level ({config.num_levels})")
     settings = replace(settings, temperatures=temperatures)
+    if settings.soft_decisions and not 0 < settings.soft_temperature < float("inf"):
+        raise ValueError("soft_temperature must be finite and greater than zero")
+    if len(settings.adjacency_penalty) > 3:
+        raise ValueError("adjacency_penalty is (strength, window, decay)")
     device = tokenizer.embedding.weight.device
     rng = torch.Generator(device=device).manual_seed(settings.seed) if settings.seed is not None else None
     prompt = torch.tensor([list(prompt_ids)], dtype=torch.long, device=device)
@@ -99,7 +117,7 @@ def _generate_one(
     more_fired = 0
     while True:
         allow_more = more_fired < settings.max_more and regions < config.max_regions
-        level1, passes = _sketch(run, config, regions, allow_more, settings, rng), passes + run.cost
+        (level1, level1_logits), passes = _sketch(run, config, regions, allow_more, settings, rng), passes + run.cost
         if allow_more and int(level1[-1]) == config.more_id:
             regions, more_fired = min(config.max_regions, regions + settings.more_growth), more_fired + 1
             continue
@@ -107,21 +125,35 @@ def _generate_one(
     blank = (level1 == config.blank_id).nonzero()
     if len(blank):
         regions = int(blank[0]) // config.schedule[0]
-    ids = [level1[: regions * config.schedule[0]][None]]
+    kept = regions * config.schedule[0]
+    ids = [level1[:kept][None]]
+    quantizer = tokenizer.quantizer
+    # Soft decisions carry each level's code mixture; None keeps today's hard path untouched.
+    codes = [soft_codes(level1_logits[:kept], quantizer.codebook(0), settings.soft_temperature)[None]] if settings.soft_decisions else None
 
     for level in range(1, config.num_levels):
-        so_far = tokenizer.quantizer.canvas_from_ids(ids)
-        picked = _pick(run.level(level, tokenizer.quantizer.down(level, so_far)), settings.temperatures[level], rng)
+        so_far = quantizer.canvas_from_ids(ids) if codes is None else quantizer.canvas_from_codes(codes)
+        logits = run.level(level, quantizer.down(level, so_far))
+        picked = _pick(logits, settings.temperatures[level], rng)
         passes += run.cost
         if level in config.two_step_levels:
-            # Keep every other pick, then choose the rest with those on the canvas.
+            # Keep every other pick, then choose the rest with those on the canvas. The second pass
+            # sees the hard picks even with soft decisions: that canvas is built by the training code.
             first = torch.arange(len(picked), device=picked.device) % 2 == 0
             second = run.level(level, half_chosen_canvas(tokenizer, level, so_far, picked[None]), chosen=first)
             picked = torch.where(first, picked, _pick(second, settings.temperatures[level], rng))
+            logits = torch.where(first[:, None], logits, second)
             passes += run.cost
         ids.append(picked[None])
+        if codes is not None:
+            codes.append(soft_codes(logits, quantizer.codebook(level), settings.soft_temperature)[None])
 
-    tokens = tokenizer.decode(ids).argmax(dim=-1)[0].tolist()
+    word_logits = tokenizer.decode(ids) if codes is None else tokenizer.decoder(quantizer.canvas_from_codes(codes))
+    if settings.frequency_penalty > 0 or settings.adjacency_penalty:
+        tokens = penalized_argmax(word_logits[0], settings.frequency_penalty, settings.frequency_deficit,
+                                  settings.adjacency_penalty, settings.frequency_allowance, config.pad_id).tolist()
+    else:
+        tokens = word_logits.argmax(dim=-1)[0].tolist()
     end = tokens.index(config.pad_id) if config.pad_id in tokens else len(tokens)
     return Generation(tokens[:end], asked, regions, more_fired, passes)
 
@@ -165,7 +197,8 @@ class _Runner:
         return guided(logits, self.blank.level(level, canvas, chosen), self.guidance)
 
 
-def _sketch(run: _Runner, config, regions, allow_more, settings, rng) -> Tensor:
+def _sketch(run: _Runner, config, regions, allow_more, settings, rng) -> tuple[Tensor, Tensor]:
+    """Level 1's picks (n,) and the masked logits they came from."""
     canvas = torch.zeros(1, regions * config.schedule[0], config.canvas_dim, device=run.prompt.device)
     logits = run.level(0, canvas).clone()
     # MORE only ever belongs in the last position; BLANK in the first would leave no answer.
@@ -173,7 +206,61 @@ def _sketch(run: _Runner, config, regions, allow_more, settings, rng) -> Tensor:
     if not allow_more:
         logits[-1, config.more_id] = float("-inf")
     logits[: config.schedule[0], config.blank_id] = float("-inf")
-    return _pick(logits, settings.temperatures[0], rng)
+    return _pick(logits, settings.temperatures[0], rng), logits
+
+
+def soft_codes(logits: Tensor, codebook: Tensor, soft_temperature: float) -> Tensor:
+    """(n, options) -> (n, d): the softmax(logits / soft_temperature)-weighted codebook average.
+
+    Options past the codebook (level 1's BLANK and MORE) have no vector; the kept positions
+    picked real codes, so the mixture is taken over real codes only (renormalized).
+    """
+    with torch.autocast(device_type=logits.device.type, enabled=False):
+        probs = (logits[:, : codebook.shape[0]].float() / soft_temperature).softmax(dim=-1)
+        return probs @ codebook.float()
+
+
+def penalized_argmax(
+    logits: Tensor,
+    frequency: float,
+    deficit: float,
+    adjacency: Sequence[float],
+    allowance: Tensor | None,
+    stop_id: int | None,
+) -> Tensor:
+    """(L, vocab) -> (L,) word IDs, picked left to right as the NCM reference's token picker does.
+
+    Each position: subtract frequency * (uses so far past the allowance), add deficit * (share of
+    the canvas still ahead) * (uses still missing), subtract strength * decay ** distance for each
+    of the last `window` words, then take the best. allowance is a per-word share; times the
+    canvas length it is that word's expected count. Positions after stop_id are filled with it,
+    since the answer ends at the first PAD and later picks never change it.
+    """
+    length, vocab = logits.shape
+    logits = logits.double()
+    allow = allowance.to(logits)[:vocab] * length if allowance is not None else None
+    strength = adjacency[0] if adjacency else 0.0
+    window = int(adjacency[1]) if len(adjacency) > 1 else 1
+    decay = adjacency[2] if len(adjacency) > 2 else 1.0
+    counts = torch.zeros(vocab, dtype=torch.float64, device=logits.device)
+    out = torch.full((length,), stop_id if stop_id is not None else 0, dtype=torch.long, device=logits.device)
+    history: list[int] = []
+    for position in range(length):
+        step = logits[position].clone()
+        # As in the reference, the deficit only acts alongside a frequency penalty.
+        if frequency > 0:
+            step -= frequency * ((counts - allow).clamp_min(0.0) if allow is not None else counts)
+            if deficit > 0 and allow is not None:
+                step += deficit * ((length - position) / length) * (allow - counts).clamp_min(0.0)
+        for distance, word in enumerate(reversed(history[-window:] if window > 0 else [])):
+            step[word] -= strength * decay**distance
+        word = int(step.argmax())
+        out[position] = word
+        if word == stop_id:
+            break
+        history.append(word)
+        counts[word] += 1
+    return out
 
 
 def _pick(logits: Tensor, temperature: float, rng: torch.Generator | None) -> Tensor:
