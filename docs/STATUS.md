@@ -1158,6 +1158,82 @@ trailing bloat is not where most of the gap is either. Most of the remaining gap
 
 Cost: about 35 minutes on a g5.xlarge, under $1. The instance ended itself.
 
+### Why NCM's length goes wrong, and the fix (2026-11-26 evening)
+
+Owner, about 15:05 Central: "do everything addressed by the advisor, also try finding out the length thing
+for the ncm and fixing that". Probe: the 1B NCM's level 0 and level 1 on the 1,500 eval questions
+(CPU, scratchpad `length_probe.py`, `lp1500.json`), on level 0's own canvas and on a right-sized one.
+
+- Level 0 is a weak guess: its most likely count is exactly right on 23% of questions and it gives
+  the true count 19% probability on average. At the 70th percentile it overshoots on 61% and
+  undershoots on 19%.
+- BLANK does not know where the answer ends. Its probability depends on how close a region is to
+  the canvas end (0.26 for the last region, 0.17, 0.07, then 0.00 for every region further in),
+  and hardly on where the answer really ends (0.09 one region before the true end, 0.14 at it).
+  Training canvases are at most 3 regions too big (`CanvasMix.max_extra = 3`) and too big on 25%
+  of examples, so level 1 learned "the last one to three regions might be spare" and nothing else.
+- Level 0 overshoots by 4 or more regions on 17% of questions, out of anything training showed.
+  There BLANK removes 1 of 5.2 spare regions on average; on overshoots of 1 to 3 it removes 0.7
+  of 1.9. On right-sized canvases sampled BLANK still cuts 28% of answers, by 0.5 regions.
+- The fine levels never see a spare region in training (they are trimmed first), so whatever
+  BLANK leaves gets written full of text. That is the "one-sentence answers come out at 200
+  tokens" failure.
+- MORE is just as blind: on canvases that are too small it fires with probability 0.08, on the
+  others 0.07.
+
+In words: the length machinery is two guesses made from the question alone, and the second one
+(BLANK) mostly encodes the training mix. This is the advisor's bottleneck point, confirmed.
+
+The fix (b4d7005, `--pad-regions`, off by default so the BLANK model stays the comparison): on a
+too-big SFT canvas the spare regions stay, level 1's target there is the code of an all-PAD
+region, and every fine level learns to write PAD in them. Generation never trims; the answer ends
+at the first PAD. A long canvas then costs padding instead of filler, as DESIGN.md assumed, and
+every level, with a draft in front of it, can still end the answer earlier (code corruption
+already trains later levels to overrule wrong level-1 codes). Training mix for it: 40% exact, 45%
+too big by 1 to 8 regions, 15% too small (`--canvas-mix 0.4,0.45,0.15,8,2`), so level 0's real
+overshoots are in range. Design choices to flag: no trimming at all (at batch 1 a bigger canvas
+costs nothing, see `speed15`; at big batches it costs the padding), MORE kept as it is, and the
+mix above. This is my version of the advisor's "stop decided after a draft exists"; a separate
+stop-index head is not built.
+
+Also built: a region-autoregressive NCM baseline (0d307cf): one region at a time with the question
+plus the text so far as the prompt, stop at the first region holding a PAD; training data
+`data/generator/sft-region` (3.38M one-region examples, mostly prompt). An LLM judge and BERTScore
+(845355b, `scripts/judge_answers.py`: Qwen2.5-7B-Instruct, both answer orders, probabilities of A
+and B averaged). `scripts/benchmark.py --models ncm` skips the AR.
+
+Parameter and compute accounting (for the iso-parameter point):
+
+| | parameters | used per generated token |
+|---|---|---|
+| AR | 134.5M (30 layers 106.2M, tied 49k embedding 28.3M) | one pass: about 0.27 GFLOP |
+| NCM generator | 170.1M (same 30 layers 106.2M, prompt embedding 28.3M, 15 level heads 35.4M) | 268 positions per 32-token region: about 1.82 GFLOP |
+| NCM tokenizer | 93.6M (codebooks 53.9M, decoder 20.9M, embedding 18.9M; frozen) | decoder only: about 0.04 GFLOP |
+
+NCM does about 6.9x the AR's arithmetic per generated token (prompt reading is the same for both),
+not the 10-30% DESIGN.md expected; it wins latency because those positions run in 16 parallel
+passes. The extra 35.6M generator parameters are almost all the 15 per-level output heads, and
+the transformer body is identical. The tokenizer adds 93.6M parameters and 602M training tokens
+(18,360 steps x 32,768) that the AR does not have. Training tokens per model: pretraining 1B
+(both), SFT 98M (both, equal-data runs).
+
+Spot instances fail with `AuthFailure.ServiceLinkedRoleCreationNotPermitted`: the account needs the
+EC2 Spot service-linked role, which the `smolncm-cloud` user may not create. The owner can create
+it once from the laptop profile (`aws iam create-service-linked-role --aws-service-name
+spot.amazonaws.com --profile smolncm`); that would allow two more GPUs at a time.
+
+Running or queued at 16:00 Central (two GPUs at a time; NCM SFT runs out of memory on an A10G, so
+the NCM jobs wait for an L40S, which had no capacity in any zone all afternoon):
+- `ar-sft-big` (A10G, 17-hour cap, about 5 hours, about $5): the 1B AR with the 10B AR's SFT recipe
+  (131,072 tokens per step by accumulation, 1,525 steps, 200M tokens), then 1,500 questions.
+- `judge1500` (A10G, 4-hour cap, about 1 hour, about $1): judge and BERTScore on the three eval1500
+  pairings.
+- Waiting for an L40S, in order: `gen-pad` (the length fix, same SFT recipe as before, then 1,500
+  questions at percentile 0.7 and 0.9 and with the true length; about 5 hours, $10) and
+  `gen-region` (region-autoregressive baseline; about 5 hours, $10). Then the NCM with the 10B AR's
+  SFT recipe (about 9.5 hours, $18) and MBR at 16 and 32 candidates on the best length setup.
+- `gen-pad`'s first attempt (A10G) ran out of memory after 8 minutes (about $0.15).
+
 ### 1,500-question eval (`eval1500`, finished 14:24 Central 2026-11-26, exit 0)
 
 The same benchmark as before on 1,500 validation questions (seed 0) instead of 200, so gaps under
