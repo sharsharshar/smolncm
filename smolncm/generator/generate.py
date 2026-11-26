@@ -40,6 +40,9 @@ class GenerationSettings:
     frequency_deficit: float = 0.0
     adjacency_penalty: tuple[float, ...] = ()
     frequency_allowance: Tensor | None = None
+    # Region-autoregressive baseline: write one region at a time, each a one-region canvas with the
+    # question plus the text so far as its prompt, until a region holds a PAD.
+    by_region: bool = False
 
 
 @dataclass(frozen=True)
@@ -55,12 +58,31 @@ class Generation:
 def generate(
     model: NCMGenerator, tokenizer: NCMTokenizer, prompt_ids: Sequence[int], settings: GenerationSettings
 ) -> Generation:
+    if settings.by_region:
+        return _generate_by_region(model, tokenizer, prompt_ids, settings)
     if settings.candidates <= 1:
         return _generate_one(model, tokenizer, prompt_ids, settings)
     first = settings.seed or 0
     runs = [_generate_one(model, tokenizer, prompt_ids, replace(settings, seed=first + i)) for i in range(settings.candidates)]
     best = runs[most_agreed([run.tokens for run in runs])]
     return replace(best, generator_passes=sum(run.generator_passes for run in runs))
+
+
+def _generate_by_region(
+    model: NCMGenerator, tokenizer: NCMTokenizer, prompt_ids: Sequence[int], settings: GenerationSettings
+) -> Generation:
+    """level0_regions reports how many regions were written; candidates are not supported here."""
+    config = model.config
+    tokens: list[int] = []
+    passes = written = 0
+    while written < config.max_regions:
+        seed = None if settings.seed is None else settings.seed + written
+        out = _generate_one(model, tokenizer, [*prompt_ids, *tokens],
+                            replace(settings, regions_override=1, max_more=0, by_region=False, seed=seed))
+        tokens, passes, written = tokens + out.tokens, passes + out.generator_passes, written + 1
+        if len(out.tokens) < config.region_size:
+            break
+    return Generation(tokens, written, max(1, -(-len(tokens) // config.region_size)), 0, passes)
 
 
 def most_agreed(candidates: Sequence[Sequence[int]]) -> int:

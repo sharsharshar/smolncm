@@ -68,6 +68,9 @@ def main() -> None:
     parser.add_argument("--oracle-length", action="store_true",
                         help="NCM: replace level 0 with the reference's true region count (MORE off), to measure "
                              "what a perfect length guess is worth")
+    parser.add_argument("--by-region", action="store_true",
+                        help="NCM: write one region at a time (region-autoregressive baseline, trained on "
+                             "scripts/prepare_region_ar.py data)")
     parser.add_argument("--soft-decisions", action="store_true",
                         help="NCM: each level adds its codebook mixture to the canvas instead of the picked code")
     parser.add_argument("--soft-temperature", type=float, default=1.0,
@@ -114,7 +117,7 @@ def main() -> None:
     picker = dict(soft_decisions=args.soft_decisions, soft_temperature=args.soft_temperature,
                   frequency_penalty=args.frequency_penalty, frequency_deficit=args.frequency_deficit,
                   adjacency_penalty=tuple(float(v) for v in args.adjacency_penalty.split(",") if v),
-                  frequency_allowance=allowance)
+                  frequency_allowance=allowance, by_region=args.by_region)
     for prompt, _ in questions[: args.warmup]:
         if "ncm" in models:
             ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=0, **picker), args.device)
