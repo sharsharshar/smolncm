@@ -15,6 +15,35 @@ def test_rouge_l_scores_the_longest_common_word_subsequence():
     assert rouge_l("The cat.", "the cat") == 1.0
 
 
+def test_rouge_l_parts_give_precision_recall_and_the_same_f1():
+    from smolncm.bench import rouge_l_parts
+
+    # 4 common words; 6 in the candidate, 4 in the reference.
+    p, r, f = rouge_l_parts("the cat ran to the mat", "the cat the mat")
+    assert abs(p - 4 / 6) < 1e-9 and r == 1.0
+    assert abs(f - rouge_l("the cat ran to the mat", "the cat the mat")) < 1e-12
+    assert rouge_l_parts("", "anything") == (0.0, 0.0, 0.0)
+
+
+def test_repetition_counts_doubled_words_and_repeated_bigrams():
+    from smolncm.bench import repetition
+
+    stats = repetition("we we discussed the the plan")
+    assert abs(stats["doubled_words"] - 2 / 6) < 1e-9  # "we we" and "the the" over 6 words
+    assert repetition("a b a b")["repeated_bigrams"] == 1 / 3  # bigrams ab, ba, ab: one repeat
+    assert repetition("") == {"doubled_words": 0.0, "repeated_bigrams": 0.0}
+
+
+def test_bootstrap_interval_brackets_the_mean_and_narrows_with_more_data():
+    from smolncm.bench import bootstrap_interval
+
+    low, high = bootstrap_interval([0.0, 1.0] * 50, seed=0)
+    assert low < 0.5 < high
+    wide = bootstrap_interval([0.0, 1.0] * 10, seed=0)
+    assert (high - low) < (wide[1] - wide[0])
+    assert bootstrap_interval([0.3] * 5, seed=0) == (0.3, 0.3)
+
+
 def test_regions_needed_rounds_up_to_whole_regions():
     assert regions_needed(1, 32) == 1
     assert regions_needed(32, 32) == 1

@@ -45,13 +45,14 @@ def _timed(fn, device: str, repeats: int, warmup: int) -> float:
     return sorted(times)[len(times) // 2]
 
 
-def build_ncm(schedule: tuple[int, ...], layers: int | None, device: str):
+def build_ncm(schedule: tuple[int, ...], layers: int | None, device: str, interpolate: bool = False):
     tokenizer_config = replace(TokenizerConfig(), schedule=schedule, codebook_sizes=(4096,) * len(schedule),
-                               prequant_norm=True, tie_output=False, level_filter=True)
+                               prequant_norm=True, tie_output=False, level_filter=True, interpolate=interpolate)
     tokenizer = NCMTokenizer(tokenizer_config).to(device).eval()
     # Corruption only acts in training; any valid rates do for timing.
     config = GeneratorConfig(schedule=schedule, codebook_sizes=(4096,) * len(schedule),
-                             corruption=(0.5,) * (len(schedule) - 1), **({"layers": layers} if layers else {}))
+                             corruption=(0.5,) * (len(schedule) - 1), interpolate=interpolate,
+                             **({"layers": layers} if layers else {}))
     return NCMGenerator(config).to(device).eval(), tokenizer
 
 
@@ -95,6 +96,8 @@ def main() -> None:
     parser.add_argument("--bf16", action="store_true", help="run both models under bf16 autocast")
     parser.add_argument("--compile", choices=("none", "default"), default="none",
                         help="torch.compile both models the same way; AR also switches to a static key/value cache")
+    parser.add_argument("--interpolate", action="store_true",
+                        help="interpolating tokenizer, so schedule entries need not divide the 32-token region (e.g. 3, 6, 12, 24)")
     parser.add_argument("--out", type=Path, default=Path("runs/speed/latest"))
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
@@ -124,7 +127,7 @@ def main() -> None:
     del ar
     for text in args.schedules:
         schedule = tuple(int(n) for n in text.split(","))
-        model, tokenizer = build_ncm(schedule, args.layers, device)
+        model, tokenizer = build_ncm(schedule, args.layers, device, args.interpolate)
         if args.compile != "none":
             model.forward = torch.compile(model.forward, mode=args.compile)
             tokenizer.decoder = torch.compile(tokenizer.decoder, mode=args.compile)

@@ -36,9 +36,15 @@ class Answer:
 
 def rouge_l(candidate: str, reference: str) -> float:
     """ROUGE-L F1 on lowercase words: the longest common subsequence against both lengths."""
+    return rouge_l_parts(candidate, reference)[2]
+
+
+def rouge_l_parts(candidate: str, reference: str) -> tuple[float, float, float]:
+    """ROUGE-L (precision, recall, F1). Precision falls when an answer runs long, recall when it
+    is cut short, so the two separate a length failure from a content failure."""
     a, b = _WORD.findall(candidate.lower()), _WORD.findall(reference.lower())
     if not a or not b:
-        return 0.0
+        return 0.0, 0.0, 0.0
     previous = [0] * (len(b) + 1)
     for word in a:
         current = [0]
@@ -47,9 +53,31 @@ def rouge_l(candidate: str, reference: str) -> float:
         previous = current
     common = previous[-1]
     if common == 0:
-        return 0.0
+        return 0.0, 0.0, 0.0
     precision, recall = common / len(a), common / len(b)
-    return 2 * precision * recall / (precision + recall)
+    return precision, recall, 2 * precision * recall / (precision + recall)
+
+
+def repetition(text: str) -> dict[str, float]:
+    """Share of words that repeat the word before them, and share of word bigrams already seen
+    earlier in the same answer. ROUGE-L barely notices either, but readers do."""
+    words = _WORD.findall(text.lower())
+    if len(words) < 2:
+        return {"doubled_words": 0.0, "repeated_bigrams": 0.0}
+    doubled = sum(a == b for a, b in zip(words, words[1:])) / len(words)
+    bigrams = list(zip(words, words[1:]))
+    repeated = (len(bigrams) - len(set(bigrams))) / len(bigrams)
+    return {"doubled_words": doubled, "repeated_bigrams": repeated}
+
+
+def bootstrap_interval(values: Sequence[float], seed: int = 0, samples: int = 5000,
+                       level: float = 0.95) -> tuple[float, float]:
+    """Percentile bootstrap interval for the mean: how much the score could move with a different
+    draw of questions of the same size."""
+    data = np.asarray(values, dtype=float)
+    means = np.random.default_rng(seed).choice(data, size=(samples, len(data))).mean(axis=1)
+    tail = (1 - level) / 2
+    return float(np.quantile(means, tail)), float(np.quantile(means, 1 - tail))
 
 
 def regions_needed(tokens: int, region_size: int) -> int:
