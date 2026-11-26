@@ -18,7 +18,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from smolncm.bench import Answer, ncm_answer, regions_needed, rouge_l, summarize, timed_ar_answer  # noqa: E402
+from smolncm.bench import Answer, ncm_answer, oracle_settings, regions_needed, rouge_l, summarize, timed_ar_answer  # noqa: E402
 from smolncm.data.pairs import PairDataset  # noqa: E402
 from smolncm.data.sources import load_text_tokenizer  # noqa: E402
 from smolncm.generator.generate import GenerationSettings  # noqa: E402
@@ -65,6 +65,9 @@ def main() -> None:
                         help="NCM classifier-free guidance strength; 1.0 is off, above it costs a second pass per level")
     parser.add_argument("--candidates", type=int, default=1,
                         help="NCM answers written per question; the one the others agree with most is kept")
+    parser.add_argument("--oracle-length", action="store_true",
+                        help="NCM: replace level 0 with the reference's true region count (MORE off), to measure "
+                             "what a perfect length guess is worth")
     parser.add_argument("--max-new-tokens", type=int, default=512, help="AR limit; NCM's max is max_regions x region")
     parser.add_argument("--warmup", type=int, default=3, help="untimed answers first (kernels, caches)")
     parser.add_argument("--out", type=Path, default=Path("runs/bench/latest"))
@@ -92,7 +95,10 @@ def main() -> None:
     with (args.out / "answers.jsonl").open("w") as rows:
         for qid, (prompt, reference) in enumerate(questions):
             ref_text = text.decode(reference)
-            gen, seconds = ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=qid), args.device)
+            settings = GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=qid)
+            if args.oracle_length:
+                settings = oracle_settings(settings, len(reference), region, ncm.config.max_regions)
+            gen, seconds = ncm_answer(ncm, tokenizer, prompt, settings, args.device)
             ncm_text = text.decode(gen.tokens)
             ar_tokens, passes, hit_limit, ar_seconds = timed_ar_answer(ar, prompt, args.max_new_tokens, args.device)
             ar_text = text.decode(ar_tokens)

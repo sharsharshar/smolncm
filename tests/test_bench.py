@@ -21,6 +21,18 @@ def test_regions_needed_rounds_up_to_whole_regions():
     assert regions_needed(33, 32) == 2
 
 
+def test_oracle_settings_force_the_true_length_and_turn_off_more():
+    from smolncm.bench import oracle_settings
+    from smolncm.generator.generate import GenerationSettings
+
+    base = GenerationSettings(percentile=0.7, seed=3)
+    s = oracle_settings(base, reference_tokens=40, region_size=32, max_regions=16)
+    assert s.regions_override == 2 and s.max_more == 0
+    assert s.seed == 3 and s.percentile == 0.7  # everything else unchanged
+    # A reference longer than the canvas allows is capped, as a real answer would be.
+    assert oracle_settings(base, reference_tokens=600, region_size=32, max_regions=16).regions_override == 16
+
+
 def _answer(model, ref_tokens, tokens, regions, seconds, passes, **extra):
     return Answer(model=model, question_id=0, text="", reference_tokens=ref_tokens, tokens=tokens,
                   seconds=seconds, passes=passes, rouge_l=0.5, regions=regions, **extra)

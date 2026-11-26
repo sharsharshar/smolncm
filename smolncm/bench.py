@@ -7,7 +7,7 @@ Speed is measured per answer at batch size 1, the setting where a user waits for
 import re
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import torch
@@ -54,6 +54,14 @@ def rouge_l(candidate: str, reference: str) -> float:
 
 def regions_needed(tokens: int, region_size: int) -> int:
     return max(1, -(-tokens // region_size))
+
+
+def oracle_settings(base: GenerationSettings, reference_tokens: int, region_size: int,
+                    max_regions: int) -> GenerationSettings:
+    """`base` with level 0 replaced by the reference's true region count, to measure what a perfect
+    length guess would be worth. MORE is off because the size is already right; BLANK stays on."""
+    regions = min(max_regions, regions_needed(reference_tokens, region_size))
+    return replace(base, regions_override=regions, max_more=0)
 
 
 def _sync(device: str) -> None:
