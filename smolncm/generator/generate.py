@@ -254,6 +254,10 @@ def penalized_argmax(
                 step += deficit * ((length - position) / length) * (allow - counts).clamp_min(0.0)
         for distance, word in enumerate(reversed(history[-window:] if window > 0 else [])):
             step[word] -= strength * decay**distance
+        if stop_id is not None:
+            # PAD fills most of a training canvas, so its allowance is huge and the deficit would
+            # end every answer at once; where the answer stops stays the model's own call.
+            step[stop_id] = logits[position, stop_id]
         word = int(step.argmax())
         out[position] = word
         if word == stop_id:

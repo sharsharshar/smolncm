@@ -648,6 +648,10 @@ def test_penalized_picking_follows_the_reference_rule():
     # Positions after the stop token are never used, so picking stops there.
     stopping = penalized_argmax(torch.tensor([[0.0, 1.0, 0.0], [5.0, 0.0, 0.0], [0.0, 0.0, 9.0]]), 1.0, 0.0, (), None, stop_id=0)
     assert stopping.tolist()[:2] == [1, 0]
+    # The stop token keeps the model's own score: a large allowance share (PAD fills most training
+    # canvases) must not let the deficit end the answer at its first position.
+    padded = torch.tensor([[0.0, 3.0, 2.0]]).repeat(4, 1)
+    assert penalized_argmax(padded, 1.0, 1.0, (), torch.tensor([0.9, 0.05, 0.05]), stop_id=0)[0] == 1
 
 
 def test_frequency_penalty_cuts_repeats_in_generated_answers(tiny_config):
