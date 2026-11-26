@@ -1063,6 +1063,42 @@ curve is this data range, not the method; if it climbs clearly, the two scale di
 in g6e.xlarge size was free, so it runs on a g6e.2xlarge (same GPU, more CPU, about $2.24 per hour).
 15-hour cap; expected about 9 hours and $20.
 
+### Full AR on the same 600M tokens: result (`ar-full600`, finished 20:22 Central 2026-11-25)
+
+Both stages finished every step (146,000 pretraining at 4,096, 48,000 SFT at 2,048). Benchmarked
+against the 600M NCM on the same 200 questions.
+
+| | 600M tokens | 1B tokens | 10B tokens |
+|---|---|---|---|
+| NCM 30 layers | 0.220 | 0.222 | - |
+| AR 30 layers, same recipe as the NCM | 0.251 | 0.234 | - |
+| AR 30 layers, B300 recipe (65,536 batch) | - | - | 0.287 |
+
+AR at 600M by reference length: 1 region 0.31; 2-4 regions 0.27; 5-8 regions 0.28; 9-16 regions
+0.22 (at 1B: 0.30 / 0.23 / 0.25 / 0.22). Median length 0.93x the reference; 16.5% of answers run to
+the 512-token limit (25% at 1B); doubled words 2.8% by the same simple count as the 1B note. Held-out
+pretraining loss 3.11 (1B AR 3.05). Sample: "Alex confirms a call for Tuesday at 2:00 PM EST and will
+send the calendar invite details." 6.2 s per answer against 0.41 s for the NCM.
+
+In words: the AR did not improve from 600M to 1B either. Its pretraining loss went down a little,
+but its ROUGE-L went down by 0.017, mostly because the 1B AR ran to the length limit more often. So
+the NCM's flat 600M-to-1B curve is not a sign that the method has stopped learning: in this range
+neither model turns extra pretraining text into better answers on this benchmark, and the
+answer-level score is set mainly by SFT and by how cleanly each model stops. At equal data the AR
+leads by 0.031 at 600M and 0.012 at 1B. The two AR runs differ from each other by about as much as
+they differ from the NCM, so on one seed and 200 questions the benchmark cannot resolve gaps under
+about 0.02.
+
+What this means for the 10B gap: the 10B AR (0.287) differs from these runs in data and also in
+recipe (65,536-token batches on the B300 node, its own SFT), so its lead cannot all be put on data.
+The clean statement is: at 600M and 1B, with the same recipe, the NCM is within 0.01 to 0.03 of the
+AR and 15 times faster per answer.
+
+Gaps to disclose: one run, one seed, 200 questions per point; the AR used the NCM's small batches;
+135M against 170M parameters; the 10B AR used a different recipe.
+
+Cost: 8.7 hours on a g6e.2xlarge, about $19. The instance ended itself; nothing is running.
+
 Earlier state: Running or queued at 18:40 Central (each launch tries p5.4xlarge first):
 - `gen-gentle` finished at 18:22 (exit 0, instance terminated). Its 16-level variant did NOT run:
   pretraining ran out of GPU memory at 16,384 tokens per batch (327 positions per region), so
