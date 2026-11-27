@@ -39,6 +39,7 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | the same, one end point chosen from all regions | BLANK, NCM 1B small | -0.007 [-0.010, -0.004] | pad-map |
 | true length given to level 0 (200 questions) | level 0's guess, NCM 1B small | +0.006 overall, +0.05 on one-region answers | len-oracle |
 | frequency + adjacency penalties / soft decisions (500 questions) | plain decoding, NCM 1B small | -0.008 [-0.009, -0.006] (doubled words 6.2% to 3.1%) / -0.071 [-0.077, -0.065] | decode-fix |
+| two-step full-resolution levels on random halves (every other / Mean-Field first half) | one-step, NCM 1B large | -0.009 [-0.012, -0.006] / -0.009 [-0.012, -0.006] | gen-2step-mf |
 
 Speed (random weights, bf16, both compiled, L40S; `speed-levels`): NCM over AR at batch 1 is
 17.7x (15 levels) and 21.5x (12 levels) on 512-token answers; at batch 64 it is 1.5x and 2.2x.
