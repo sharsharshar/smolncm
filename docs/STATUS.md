@@ -1436,6 +1436,34 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
   8x A100 p4d.24xlarge scores 9 but needs 96 P vCPUs; requests for 96 on demand and 64 Spot are
   open. For now plan jobs for one L40S at a time.
 
+## Literature update (2026-11-27)
+
+No scoop found: nobody claims adaptive output length for NCM or any multiscale/hierarchical VQ text
+model. GitHub items were read directly; arXiv items come from search snippets only (arxiv.org was
+blocked for the sweep), so check each before citing.
+
+- NCM ecosystem: Red-fuchs/ncm-modular `torch-150m` has no commits since 11-12 and no 150M results;
+  its earlier 27M pilot had AR beating NCM (57.6% vs 51.0% exact match), another small-scale AR
+  win. HazyResearch/ncm issue #30 (11-20): NCM from scratch on TinyStories; a self-trained
+  tokenizer cost about 1.4x generative perplexity, k-means codebook init halved it. PR #12 (open):
+  level budgets and early exit, prior art for our truncated schedule. PR #7 (open, no numbers):
+  a small causal decoder against stuttering, the advisor's doubled-word idea. PR #22 (merged
+  11-23) fixes the `quadratic` schedule; we do not use it.
+- Prior art for the pad-regions fix: VoidPadding (2606.17999), a separate padding token so the end
+  marker only means "end". For a length decided after a draft: Survival-Guided Length Control
+  (2608.26374). For a level-0-style length head: Predict-then-Diffuse (2605.04215), PILL
+  (2609.02108). Zhan et al. (2608.22274) find the lengths that suit denoising need not match the
+  reference, which may be part of why BLANK/MORE learned so little.
+- Block diffusion (our region-by-region baseline): "When to Commit?" (2604.23994) and Adaptive
+  Block Diffusion (2606.29275) report a train/decode mismatch for blockwise decoding of models
+  trained on whole sequences; our baseline started from a whole-canvas pretrain, so disclose it.
+- Doubled words in parallel decoding: CoCommit (2607.04469), SetCommit (2610.31120, training-free),
+  Mean-Field Parallel Decoding (2606.15805), PACT (2611.04152), remasking (NAVIRA 2606.06031,
+  R2D 2610.30744). Candidates for NCM's last levels.
+- Compute and evaluation: "Revisiting the 16x Pretraining Compute Gap" (2610.17590) and "How
+  Efficient Are Diffusion LMs?" (2510.18480, AR wins throughput in most settings) for iso-FLOP
+  framing; judge practice: both orders and position consistency (2406.07791, 2602.02219).
+
 ## Literature (checked 2026-11-16)
 
 - Adaptive answer length inside NCM is still unclaimed. The NCM paper names input-dependent
