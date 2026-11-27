@@ -35,6 +35,7 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | large-batch SFT recipe (AR 1B / 600M) | small-batch SFT | +0.012 [+0.004, +0.019] / +0.015 [+0.008, +0.022] | eval-a, ar600-sft-big |
 | stop after 13 / 12 / 11 / 10 levels | 15 levels, NCM 1B small | -0.000 / -0.001 / -0.004 / -0.010 | eval-a |
 | region-autoregressive NCM, equal compute | single canvas, NCM 1B small | -0.015 [-0.019, -0.012] | gen-region |
+| region-autoregressive NCM, equal answer tokens (5.7x SFT compute, 7x slower answers) | single canvas, NCM 1B large | -0.000 [-0.004, +0.003] | gen-region-eq |
 | spare regions padded at every level instead of BLANK (with 40 / 45 / 15 mix) | BLANK, NCM 1B small | -0.010 [-0.014, -0.007] | gen-pad |
 | the same, one end point chosen from all regions | BLANK, NCM 1B small | -0.007 [-0.010, -0.004] | pad-map |
 | true length given to level 0 (200 questions) | level 0's guess, NCM 1B small | +0.006 overall, +0.05 on one-region answers | len-oracle |
@@ -1486,6 +1487,32 @@ Length placement again barely changed with the recipe.
   Spot A10G, about 5 hours, about $4.50, launched 09:23 Central.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
+
+### Region by region with equal answer tokens (`gen-region-eq`, finished 14:41 Central 2026-11-27, exit 0)
+
+The region-autoregressive baseline (one region at a time, the answer so far in the prompt, no
+level 0 / BLANK / MORE) fine-tuned on as many answer tokens as the standard NCM SFT (143.5M),
+which takes 8,690 steps of 131,072 (all finished) and about 5.7x the NCM SFT's compute, then the
+1,500 questions. One Spot L40S, about 12 hours, about $19; the instance ended itself.
+
+| | ROUGE-L [95%] | precision | recall | 1-region | 2-4 | 5-8 | 9-16 | doubled words | ends early / late | seconds per answer | passes |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| one canvas, large-batch SFT (`gen-sft-big`) | 0.243 [0.237, 0.250] | 0.250 | 0.259 | 0.356 | 0.258 | 0.260 | 0.213 | 5.6% | 26% / 51% | 0.43 | 16 |
+| region by region, equal answer tokens | 0.243 [0.236, 0.250] | 0.268 | 0.247 | 0.403 | 0.258 | 0.257 | 0.209 | 6.1% | 42% / 37% | 2.94 | 116 |
+| region by region, equal compute (`gen-region`, small-batch recipe) | 0.207 [0.201, 0.213] | 0.241 | 0.209 | 0.319 | 0.199 | 0.225 | 0.185 | 8.5% | | | |
+| AR 1B, large-batch SFT | 0.248 [0.240, 0.256] | 0.323 | 0.247 | 0.366 | 0.286 | 0.266 | 0.208 | 3.1% | | | |
+
+Paired: region by region minus one canvas -0.000 [-0.004, +0.003]; minus the equal-compute region
+run +0.036 [+0.032, +0.040]; the 1B AR minus region by region +0.006 [-0.002, +0.012].
+
+In words: given as many answer tokens to learn from, writing one region at a time scores exactly
+what the single canvas does, so the single canvas loses nothing in quality by planning the whole
+answer at once, and it is about 7x faster (16 passes against 116). Region by region is better on
+one-region answers (0.403 against 0.356, and above the AR's 0.366), where it never has to guess a
+length, but it stops too early more often (42% against 26%), because a region that comes out not
+quite full ends the answer. At equal compute it lost 0.015 (`gen-region`), so its tie here costs
+5.7x the SFT compute. Confound: the equal-compute run used the old small-batch recipe, so the
++0.036 between the two region runs mixes recipe and tokens.
 
 ### Two-step levels on random halves, with Mean-Field selection (`gen-2step-mf`, finished 14:23 Central 2026-11-27, exit 0)
 
