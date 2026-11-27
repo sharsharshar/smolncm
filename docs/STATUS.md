@@ -6,8 +6,8 @@ At equal pretraining text and the same SFT recipe, NCM trails the AR on ROUGE-L 
 at 1B tokens and 0.025 at 600M (AR means over two SFT seeds; NCM second seeds pending), and an LLM
 judge prefers the AR about two to one at both sizes. The AR's SFT seeds differ by up to 0.014, so
 single-seed gaps under about 0.015 are not to be trusted. NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
-open fault is where answers end. Running: three length mixes, a 12-level retrain, second SFT
-seeds for all four main models, AR loop guards, 12-level candidate selection. Every result below
+open fault is where answers end, and neither a wider nor a fitted training mix fixes it.
+Running: a 12-level retrain and second SFT seeds for both NCMs. Every result below
 is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
 
 ### Results table for the paper
@@ -45,6 +45,7 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | spare regions padded at every level instead of BLANK (with 40 / 45 / 15 mix) | BLANK, NCM 1B small | -0.010 [-0.014, -0.007] | gen-pad |
 | the same, one end point chosen from all regions | BLANK, NCM 1B small | -0.007 [-0.010, -0.004] | pad-map |
 | training mix 40 / 45 / 15 up to 8 spare (uniform), BLANK kept | 60 / 25 / 15 up to 3, NCM 1B large | -0.006 [-0.009, -0.003] | gen-mix |
+| training mix half level 0's measured errors, half the old mix | 60 / 25 / 15 up to 3, NCM 1B large | -0.006 [-0.008, -0.003]; true length -0.006 [-0.010, -0.003] | gen-mix-l0 |
 | true length given to level 0 (200 questions) | level 0's guess, NCM 1B small | +0.006 overall, +0.05 on one-region answers | len-oracle |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 1B seed 0) | no guard | -0.002 [-0.006, +0.003] / -0.031 [-0.036, -0.025] / -0.013 [-0.018, -0.009] | ar-guard |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 600M seed 0) | no guard | +0.001 [-0.003, +0.006] / -0.027 [-0.032, -0.021] / -0.012 [-0.016, -0.007] | ar-guard |
@@ -1497,6 +1498,35 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
+### A training mix fitted to level 0's errors (`gen-mix-l0`, finished 17:35 Central 2026-11-27, exit 0)
+
+`gen-sft-big` with only the canvas mix changed: half level 0's measured errors (4,000 held-out
+answers, benchmark rows left out), half the old 60 / 25 / 15 mix, clipped to -4 / +8
+(`runs/level0-offsets/offsets.json`: exact 41%, too big 43%, mostly +1 to +3, too small 16%).
+Standard recipe, all 1,525 steps, then the 1,500 questions. One Spot L40S, about 8.1 hours,
+about $13; the instance ended itself. Paired against the old-mix model at the same settings:
+
+| | ROUGE-L [95%] | change vs old mix [95%] | 1-region | ends early / late | level 0 too small / exact / too big | MORE fired |
+|---|---|---|---|---|---|---|
+| old mix, percentile 0.7 (`gen-sft-big`) | 0.243 [0.237, 0.250] | | 0.356 | 26% / 51% | 17% / 23% / 61% | 9% |
+| fitted mix, percentile 0.7 | 0.238 [0.231, 0.244] | -0.006 [-0.008, -0.003] | 0.335 | 28% / 52% | 14% / 19% / 67% | 20% |
+| fitted mix, percentile 0.7, 12 levels | 0.237 [0.231, 0.243] | -0.005 [-0.008, -0.003] vs old mix at 12 | 0.336 | 28% / 52% | 14% / 19% / 67% | 20% |
+| fitted mix, true length, 12 levels | 0.249 [0.242, 0.255] | -0.006 [-0.010, -0.003] vs old mix at 12 | 0.414 | 42% / 0% | given | 0% |
+
+In words: matching the mix to the sizes level 0 really asks for does no better than spreading it
+evenly (`gen-mix`, -0.006); both lose about 0.006 to the old mix. Level 1 still does not learn to
+see where the answer ends: on canvases that are too big, answers still run long as often as
+before (52% against 51%). What it learns instead is a habit of trimming. Trained on mostly
+oversized canvases, it trims more, so with the true length it cuts 42% of answers short against
+the old model's 28%. MORE also fires twice as often. Level 0 itself came out a little worse
+(exact 19% against 23%), though its training target did not change. That is probably SFT noise
+from the different random draws, and it is about the size of the gap between the AR's two seeds.
+For the paper: the length fault is not a mismatch between training and use. Level 1's BLANK
+decision behaves like a prior on how much to cut, not a reading of the content. The old mix
+stays the standard, and the next length idea has to give level 1 a signal it can read (for
+example, the end of the answer marked in the target) rather than a different mix. Not judged,
+since it lost on ROUGE-L.
+
 ### Loop guards for the AR (`ar-guard`, finished 15:42 Central 2026-11-27, exit 0)
 
 Both large-batch ARs (seed 0), the same 1,500 questions, greedy, with Hugging Face's repetition
@@ -1565,8 +1595,8 @@ also worse (the true-length row, against the old-mix model's 0.255 at 12 levels,
 setting), so the even spread cost level 1 some of what it knew about the sizes level 0 actually
 asks for, mostly +1 to +3. That also answers the `gen-pad` confound: the wide mix alone, with
 BLANK, costs about 0.006, a good part of the padded model's 0.010 loss (different SFT recipes,
-so only roughly). The mix matched to level 0's real errors (`gen-mix-l0`, mostly +1 to +3) is
-the next test.
+so only roughly). The mix matched to level 0's real errors (`gen-mix-l0`, above) loses the same
+0.006.
 
 ### The best model at 12 levels, and choosing among candidates (`eval-12`, finished 14:51 Central 2026-11-27, exit 0)
 
