@@ -1413,6 +1413,26 @@ the other three buckets this pair is 0.025, 0.017 and 0.012 apart. Equal-recipe 
 recipes, but with one SFT run per model the 600M AR's strong short answers may be partly luck.
 Length placement again barely changed with the recipe.
 
+### Owner decisions, 2026-11-27 morning, and what was launched
+
+- "let's stop at 12 levels for now and queue retraining": benchmark jobs pass `--levels 12` from
+  here on. The 15-level tokenizer decoded from its first 12 levels (`ceil12`, Spot A10G, about
+  $0.30) rebuilds 99.45% of tokens but only 52% of answers word for word (all 15: 99.93% / 93%;
+  11 levels 97.5% / 15%; 10 levels 92.7% / 3%), ROUGE-L 0.990 against the original. That loss is
+  too big to build on, so `gen-12lv` retrains everything with the 12-level schedule: tokenizer
+  (fine-15lv's recipe, all 30,000 steps where fine-15lv stopped at 18,360; it stops if its ceiling
+  is under 99.5% of tokens), 1B-token generator pretraining as `gen-full1b`, standard SFT, then
+  1,500 questions. Spot L40S, 46-hour cap, about 33 hours and $52 expected, launched 09:27 Central.
+- Canvas mix from level 0's real errors, "but i don't want to overfit" (a7c5365):
+  `scripts/level0_offsets.py` measures level 0's canvas size minus the answer's true region count
+  on 4,000 held-out answers, leaving out the 1,500 benchmark rows, and blends that half and half
+  with the old 60 / 25 / 15 mix, tails clipped to -4 / +8. `--canvas-offsets` trains on it.
+  The script reproduces the benchmark's level-0 picks (40 of 40 checked).
+- Second SFT seed for the 600M AR (`ar600-sft-seed1`, `--seed 1` changes the data order only):
+  Spot A10G, about 5 hours, about $4.50, launched 09:23 Central.
+- Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
+  requests are still open.
+
 ### Region-autoregressive baseline (`gen-region`, finished 22:28 Central 2026-11-26, exit 0)
 
 The 1B-pretrained generator fine-tuned on one-region examples (question plus answer so far as the

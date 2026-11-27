@@ -84,22 +84,24 @@ the tokenizer trains on a mix: 60% fineweb, 20% cosmopedia, 20% smol-smoltalk an
 
 tokenizer (each needs a retrain, run small):
 - region size: 16 / **32** / 64
-- schedule: **1-2-3-4-6-8-12-16-24-32 + 5 more at 32** / 1-2-8-32 + 5 more at 32 / 1-2-8-32 / finer (20 levels)
+- schedule: **1-2-3-4-6-8-12-16-24-32 + 5 more at 32** / the same + 2 more at 32 (12 levels, tokenizer and generator retrained) / 1-2-8-32 + 5 more at 32 / 1-2-8-32 / finer (20 levels)
 - decoder depth: **1** / 4 layers
 - nested dropout share: **50%**
 - dead-code threshold and restart rule: **weighted** / split the busiest
 - shrink/expand: average + copy / **area average + linear interpolation, kept within regions**
 
 generator:
+- levels run at inference: all 15 / **the first 12** ("let's stop at 12 levels for now")
 - level-0 percentile: 50 / 60 / 70 / 80 (inference only)
 - how much to grow on MORE (inference only)
 - temperature per level: **1.0 / 0.8 / 0.5 / ~0** for levels 1-4 (inference only)
 - classifier-free guidance strength, mbr candidates (inference only)
-- training canvas mix (exact / too big / too small): **60 / 25 / 15** / others. too big beats too small because level 0 leans long, so that's what level 1 mostly sees ("more will just be used as a crutch rather than a neat mechanism" if too-small is too common)
+- training canvas mix (exact / too big / too small): **60 / 25 / 15** / others. too big beats too small because level 0 leans long, so that's what level 1 mostly sees ("more will just be used as a crutch rather than a neat mechanism" if too-small is too common) / 40 / 45 / 15 reaching 8 too big / level 0's measured size errors on held-out answers, blended half and half with 60 / 25 / 15 ("i don't want to overfit")
 - on-policy length stage: off / on
 - spare regions on a too-big canvas: **BLANK trims them at level 1** / every level pads them and nothing gets trimmed (with a 40 / 45 / 15 mix reaching 8 regions too big)
 - region-autoregressive ncm as a baseline: one region at a time, the text so far in the prompt, no level 0 / BLANK / MORE
-- sft batch: **2,048 tokens per step** / 131,072 by gradient accumulation (the 10b ar's sft recipe)
+- sft batch: 2,048 tokens per step / **131,072 by gradient accumulation** (the 10b ar's sft recipe; "make 131k token batches the standard")
+- sft seed (600m ar): **0** / 1, to see whether its lead on short answers is luck
 - generator shape: **matched to ar (30 x 576)** / paper-like (~12 x 768, same params)
 - code corruption: mean rate **0.5** (paper's pick), **decreasing across levels** / flat / off
 - loss weighting: every code equal / **every level equal** / coarse levels even more
