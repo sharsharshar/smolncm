@@ -1358,6 +1358,37 @@ ARs may be seed noise as much as a real effect; the eval loss says the 1B AR is 
 For the NCM-vs-AR comparison, the fair pairs are each NCM against the AR with the same pretraining
 tokens and the same SFT recipe.
 
+### The 1B NCM with large-batch SFT (`gen-sft-big`, finished 05:37 Central 2026-11-27, exit 0)
+
+The 1B-pretrained NCM fine-tuned with the standard recipe (131,072 tokens x 1,525 steps, 64
+micro-batches of 2,048, lr 6e-4, all steps finished), BLANK length machinery unchanged, then the
+1,500 questions at percentile 0.7 and 15 levels. One on-demand L40S, about 7 hours, about $13; the
+instance ended itself. This is the like-for-like partner of `ar-sft-big`: same pretraining tokens,
+same SFT data, same recipe.
+
+| | ROUGE-L [95%] | precision | recall | doubled words | length vs reference | by length |
+|---|---|---|---|---|---|---|
+| NCM 1B, small-batch SFT (eval1500) | 0.222 [0.216, 0.228] | 0.237 | 0.239 | 6.2% | 1.03x | 0.307 / 0.223 / 0.237 / 0.202 |
+| NCM 1B, large-batch SFT | 0.243 [0.237, 0.250] | 0.250 | 0.259 | 5.6% | 1.07x | 0.356 / 0.258 / 0.260 / 0.213 |
+| AR 1B, large-batch SFT (eval-a) | 0.248 [0.240, 0.256] | 0.323 | 0.247 | 3.1% | 0.90x | 0.366 / 0.286 / 0.266 / 0.208 |
+
+Paired: large over small batch for the NCM +0.021 [+0.018, +0.025]; AR minus NCM, both large
+batch, +0.005 [-0.003, +0.013].
+
+In words: the recipe helped the NCM almost twice as much as the AR (+0.021 against +0.012), and the
+gap between them at 1B is now 0.005 and no longer clear of zero; it was 0.015 with the old recipe.
+The NCM now has the higher recall and wins the longest-reference bucket; the AR keeps its lead in
+precision, partly because 18% of its answers loop to the limit and are cut there, while the NCM
+never runs away. Length placement barely moved: answers end early on 26% of questions (was 28%)
+and late on 51% (was 52%), regions exact 23% (was 20%), within one 57% (was 49%). In the training
+eval, level 0 gets the region count within one on 73% of examples (was 54%) and MORE is right
+80% of the time (was 42%), but exact counts stayed at 29% (was 32%). So the gain comes from what
+the model writes, not from where it ends, and length is still the main open fault.
+
+Disclosed gaps for this pair: one SFT run each; the NCM costs about 6.9x the AR's FLOPs per answer
+token at 15 levels (4.4x at 12); the NCM benchmark ran one process, the AR four shards (does not
+change the answers). The 600M pair waits on `gen600-sft-big`.
+
 ### Region-autoregressive baseline (`gen-region`, finished 22:28 Central 2026-11-26, exit 0)
 
 The 1B-pretrained generator fine-tuned on one-region examples (question plus answer so far as the
