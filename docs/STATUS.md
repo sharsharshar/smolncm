@@ -2,9 +2,10 @@
 
 ## Where things stand (2026-11-27)
 
-At equal pretraining text and the same SFT recipe, NCM is level with the AR on ROUGE-L at 1B
-tokens and 0.021 behind at 600M, while an LLM judge still prefers the AR about two to one at both
-sizes. NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
+At equal pretraining text and the same SFT recipe, NCM trails the AR on ROUGE-L by about 0.012
+at 1B tokens and 0.025 at 600M (AR means over two SFT seeds; NCM second seeds pending), and an LLM
+judge prefers the AR about two to one at both sizes. The AR's SFT seeds differ by up to 0.014, so
+single-seed gaps under about 0.015 are not to be trusted. NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
 open fault is where answers end. Running: three length mixes, a 12-level retrain, second SFT
 seeds for all four main models, AR loop guards, 12-level candidate selection. Every result below
 is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
@@ -23,8 +24,10 @@ at percentile 0.7. AR: SmolLM2-135M shape, greedy, no loop guard. "Small" SFT is
 | AR | 1B | small | 0.237 [0.229, 0.244] | 0.015 [0.010, 0.019] | 0.36 [0.34, 0.37] | 0.09 | 2.9% | 22% | eval1500, judge1500 |
 | NCM | 600M | large | 0.239 [0.232, 0.245] | | | 0.09 | 6.2% | 0% | gen600-sft-big |
 | AR | 600M | large | 0.260 [0.252, 0.268] | 0.021 [0.015, 0.027] | 0.31 [0.30, 0.33] | 0.16 | 2.6% | 20% | ar600-sft-big, judge-big |
+| AR, SFT seed 1 | 600M | large | 0.268 [0.259, 0.276] | 0.029 [0.023, 0.035] | | | 2.1% | 17% | ar600-sft-seed1 |
 | NCM | 1B | large | 0.243 [0.237, 0.250] | | | 0.11 | 5.6% | 0% | gen-sft-big |
 | AR | 1B | large | 0.248 [0.240, 0.256] | 0.005 [-0.003, +0.013] | 0.33 [0.31, 0.34] | 0.14 | 3.1% | 18% | ar-sft-big (eval-a), judge-big |
+| AR, SFT seed 1 | 1B | large | 0.262 [0.254, 0.270] | 0.019 [0.013, 0.025] | | | 3.0% | 20% | ar-sft-seed1 |
 | AR (ceiling) | ~10B | node recipe | 0.285 [0.277, 0.293] | 0.063 [0.057, 0.070] vs NCM 1B small | 0.21 [0.19, 0.22] vs NCM 1B small | 0.24 | 1.4% | 12% | eval1500, judge1500 |
 
 Ablations, change in ROUGE-L against the model named, paired on the same questions:
@@ -1600,6 +1603,29 @@ Choosing the first half by Mean-Field coupling instead of every other position c
 measurable and slightly raises doubled words; the idea does not transfer to NCM's levels, where
 the first pass already sees every coarser level. One-step stays the default; two-step drops from
 the plan.
+
+### Second SFT seed for the 1B AR (`ar-sft-seed1`, finished 15:23 Central 2026-11-27, exit 0)
+
+`ar-sft-big` with `--seed 1` (data order only), same 1,500 questions in four shards. One on-demand
+L40S, about 3.7 hours, about $7; the instance ended itself. Eval loss 1.359 (seed 0: 1.337).
+
+| | ROUGE-L [95%] | precision | recall | hits 512 limit | by length |
+|---|---|---|---|---|---|
+| AR 1B large-batch, seed 0 | 0.248 [0.240, 0.256] | 0.323 | 0.247 | 18% | 0.366 / 0.286 / 0.266 / 0.208 |
+| AR 1B large-batch, seed 1 | 0.262 [0.254, 0.270] | 0.316 | 0.270 | 20% | 0.496 / 0.274 / 0.278 / 0.221 |
+| NCM 1B large-batch, seed 0 | 0.243 [0.237, 0.250] | 0.250 | 0.259 | 0% | 0.356 / 0.258 / 0.260 / 0.213 |
+
+Paired: AR seed 1 minus seed 0 +0.013 [+0.006, +0.020]; AR seed 1 minus the NCM +0.019
+[+0.013, +0.025].
+
+In words: this changes the 1B headline. The near tie (0.005) came from an unlucky first AR seed;
+the second seed is 0.013 better, mostly on one-region answers (0.496 against 0.366), even though
+its eval loss is worse. Over the two seeds the 1B AR averages 0.255, about 0.012 above the NCM's
+first seed, and both 600M AR seeds (0.260, 0.268) sit above both 1B ones. The AR's ROUGE-L on
+short answers swings a lot between SFT seeds, probably because whether a short answer stops or
+loops decides its score. So every gap in the table needs seed means, and the NCM's second seeds
+(`gen-sft-seed1`, `gen600-sft-seed1`) are now the deciding runs; the judge's two-to-one preference
+for the AR was already seed 0 against seed 0, the AR's weaker seed.
 
 ### Second SFT seed for the 600M AR (`ar600-sft-seed1`, finished 14:00 Central 2026-11-27, exit 0)
 
