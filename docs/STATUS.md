@@ -41,6 +41,7 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | region-autoregressive NCM, equal answer tokens (5.7x SFT compute, 7x slower answers) | single canvas, NCM 1B large | -0.000 [-0.004, +0.003] | gen-region-eq |
 | spare regions padded at every level instead of BLANK (with 40 / 45 / 15 mix) | BLANK, NCM 1B small | -0.010 [-0.014, -0.007] | gen-pad |
 | the same, one end point chosen from all regions | BLANK, NCM 1B small | -0.007 [-0.010, -0.004] | pad-map |
+| training mix 40 / 45 / 15 up to 8 spare (uniform), BLANK kept | 60 / 25 / 15 up to 3, NCM 1B large | -0.006 [-0.009, -0.003] | gen-mix |
 | true length given to level 0 (200 questions) | level 0's guess, NCM 1B small | +0.006 overall, +0.05 on one-region answers | len-oracle |
 | frequency + adjacency penalties / soft decisions (500 questions) | plain decoding, NCM 1B small | -0.008 [-0.009, -0.006] (doubled words 6.2% to 3.1%) / -0.071 [-0.077, -0.065] | decode-fix |
 | two-step full-resolution levels on random halves (every other / Mean-Field first half) | one-step, NCM 1B large | -0.009 [-0.012, -0.006] / -0.009 [-0.012, -0.006] | gen-2step-mf |
@@ -1490,6 +1491,31 @@ Length placement again barely changed with the recipe.
   Spot A10G, about 5 hours, about $4.50, launched 09:23 Central.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
+
+### A wider training mix, BLANK kept (`gen-mix`, finished 15:00 Central 2026-11-27, exit 0)
+
+`gen-sft-big` with only the canvas mix changed, from 60 / 25 / 15 (up to 3 spare regions) to
+40 / 45 / 15 with up to 8 spare regions, uniform (the mix `gen-pad` used, without padding).
+Standard recipe, all 1,525 steps, then the 1,500 questions. One Spot L40S, about 9 hours, about
+$14.50; the instance ended itself. Paired against the old-mix model at the same settings:
+
+| | ROUGE-L [95%] | change vs old mix [95%] | 1-region | ends early / late | regions exact / within 1 | MORE fired |
+|---|---|---|---|---|---|---|
+| old mix, percentile 0.7 (`gen-sft-big`) | 0.243 [0.237, 0.250] | | 0.356 | 26% / 51% | 23% / 57% | 9% |
+| wide mix, percentile 0.7 | 0.238 [0.231, 0.244] | -0.006 [-0.009, -0.003] | 0.331 | 30% / 48% | 22% / 53% | 22% |
+| wide mix, percentile 0.9 | 0.237 [0.230, 0.243] | -0.006 [-0.010, -0.003] | 0.331 | 29% / 52% | 20% / 50% | 11% |
+| wide mix, percentile 0.7, 12 levels | 0.237 [0.231, 0.243] | -0.006 [-0.009, -0.003] vs old mix at 12 | 0.328 | 30% / 48% | 22% / 53% | 22% |
+| wide mix, true length | 0.248 [0.242, 0.255] | -0.007 [-0.010, -0.003] vs old mix at 12 levels | 0.416 | 31% / 0% | 69% / 83% | 0% |
+
+In words: training level 1 on canvases up to 8 regions too big, spread evenly, does not teach it
+to trim them; answers end early and late about as often as before (30% / 48% against 26% / 51%),
+and MORE fires more than twice as often (22% against 9%). With its length right the model is
+also worse (the true-length row, against the old-mix model's 0.255 at 12 levels, a 0.001-cheaper
+setting), so the even spread cost level 1 some of what it knew about the sizes level 0 actually
+asks for, mostly +1 to +3. That also answers the `gen-pad` confound: the wide mix alone, with
+BLANK, costs about 0.006, a good part of the padded model's 0.010 loss (different SFT recipes,
+so only roughly). The mix matched to level 0's real errors (`gen-mix-l0`, mostly +1 to +3) is
+the next test.
 
 ### The best model at 12 levels, and choosing among candidates (`eval-12`, finished 14:51 Central 2026-11-27, exit 0)
 
