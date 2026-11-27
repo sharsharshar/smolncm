@@ -1,6 +1,59 @@
-# Status (updated 2026-11-16)
+# Status (updated 2026-11-27)
 
-## Where things stand
+## Where things stand (2026-11-27)
+
+At equal pretraining text and the same SFT recipe, NCM is level with the AR on ROUGE-L at 1B
+tokens and 0.021 behind at 600M, while an LLM judge still prefers the AR about two to one at both
+sizes. NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
+open fault is where answers end. Running: three length mixes, a 12-level retrain, second SFT
+seeds for all four main models, AR loop guards, 12-level candidate selection. Every result below
+is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
+
+### Results table for the paper
+
+Main comparison. NCM: 30 layers, 170.1M parameters, 15 levels, BLANK length machinery, level 0
+at percentile 0.7. AR: SmolLM2-135M shape, greedy, no loop guard. "Small" SFT is 2,048 tokens x
+48,000 steps (98M tokens); "large" is 131,072 x 1,525 (200M tokens, the 10B AR's recipe).
+
+| model | pretraining tokens | SFT | ROUGE-L [95%] | AR - NCM, paired [95%] | judge: NCM preferred | BERTScore | doubled words | hits 512 limit | source |
+|---|---|---|---|---|---|---|---|---|---|
+| NCM | 600M | small | 0.219 [0.213, 0.225] | | | 0.04 | 6.4% | 0% | eval1500 |
+| AR | 600M | small | 0.244 [0.237, 0.251] | 0.025 [0.021, 0.030] | 0.35 [0.33, 0.36] | 0.12 | 2.9% | 19% | eval1500, judge1500 |
+| NCM | 1B | small | 0.222 [0.216, 0.228] | | | 0.05 | 6.2% | 0% | eval1500 |
+| AR | 1B | small | 0.237 [0.229, 0.244] | 0.015 [0.010, 0.019] | 0.36 [0.34, 0.37] | 0.09 | 2.9% | 22% | eval1500, judge1500 |
+| NCM | 600M | large | 0.239 [0.232, 0.245] | | | 0.09 | 6.2% | 0% | gen600-sft-big |
+| AR | 600M | large | 0.260 [0.252, 0.268] | 0.021 [0.015, 0.027] | 0.31 [0.30, 0.33] | 0.16 | 2.6% | 20% | ar600-sft-big, judge-big |
+| NCM | 1B | large | 0.243 [0.237, 0.250] | | | 0.11 | 5.6% | 0% | gen-sft-big |
+| AR | 1B | large | 0.248 [0.240, 0.256] | 0.005 [-0.003, +0.013] | 0.33 [0.31, 0.34] | 0.14 | 3.1% | 18% | ar-sft-big (eval-a), judge-big |
+| AR (ceiling) | ~10B | node recipe | 0.285 [0.277, 0.293] | 0.063 [0.057, 0.070] vs NCM 1B small | 0.21 [0.19, 0.22] vs NCM 1B small | 0.24 | 1.4% | 12% | eval1500, judge1500 |
+
+Ablations, change in ROUGE-L against the model named, paired on the same questions:
+
+| ablation | against | change [95%] | source |
+|---|---|---|---|
+| large-batch SFT recipe (NCM 1B / 600M) | small-batch SFT | +0.021 [+0.018, +0.025] / +0.019 [+0.016, +0.023] | gen-sft-big, gen600-sft-big |
+| large-batch SFT recipe (AR 1B / 600M) | small-batch SFT | +0.012 [+0.004, +0.019] / +0.015 [+0.008, +0.022] | eval-a, ar600-sft-big |
+| stop after 13 / 12 / 11 / 10 levels | 15 levels, NCM 1B small | -0.000 / -0.001 / -0.004 / -0.010 | eval-a |
+| region-autoregressive NCM, equal compute | single canvas, NCM 1B small | -0.015 [-0.019, -0.012] | gen-region |
+| spare regions padded at every level instead of BLANK (with 40 / 45 / 15 mix) | BLANK, NCM 1B small | -0.010 [-0.014, -0.007] | gen-pad |
+| the same, one end point chosen from all regions | BLANK, NCM 1B small | -0.007 [-0.010, -0.004] | pad-map |
+| true length given to level 0 (200 questions) | level 0's guess, NCM 1B small | +0.006 overall, +0.05 on one-region answers | len-oracle |
+| frequency + adjacency penalties / soft decisions (500 questions) | plain decoding, NCM 1B small | -0.008 [-0.009, -0.006] (doubled words 6.2% to 3.1%) / -0.071 [-0.077, -0.065] | decode-fix |
+
+Speed (random weights, bf16, both compiled, L40S; `speed-levels`): NCM over AR at batch 1 is
+17.7x (15 levels) and 21.5x (12 levels) on 512-token answers; at batch 64 it is 1.5x and 2.2x.
+Compute per answer token: NCM 6.9x the AR's FLOPs at 15 levels, 4.4x at 12. Tokenizer ceiling:
+the 15-level tokenizer rebuilds 99.93% of answer tokens (ROUGE-L 0.998 against the original);
+decoded from 12 levels, 99.45% (0.990).
+
+Disclosed gaps, to print next to the table: one SFT seed per model so far (second seeds running);
+NCM has 170.1M parameters to the AR's 135M; NCM also needs its tokenizer (93.6M parameters, 602M
+tokens of training, not counted against the AR), which stopped at 18,360 of 30,000 steps; both
+models saw the same pretraining text and SFT data; the AR's ceiling model had about 10B tokens and
+a different run; the judge is one 7B model with a first-position lean of 0.15-0.24, averaged over
+both orders; the AR's looping answers are scored as written.
+
+## Where things stood on 2026-11-16
 
 The first full run (8x B300, 2026-11-02) trained both models, and the AR baseline is fine. NCM is
 not: its answers are word salad. Two causes were found by testing each stage on its own.
