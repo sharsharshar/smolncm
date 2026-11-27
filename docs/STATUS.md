@@ -1234,6 +1234,29 @@ the NCM jobs wait for an L40S, which had no capacity in any zone all afternoon):
   SFT recipe (about 9.5 hours, $18) and MBR at 16 and 32 candidates on the best length setup.
 - `gen-pad`'s first attempt (A10G) ran out of memory after 8 minutes (about $0.15).
 
+### Region-autoregressive baseline (`gen-region`, finished 22:28 Central 2026-11-26, exit 0)
+
+The 1B-pretrained generator fine-tuned on one-region examples (question plus answer so far as the
+prompt), all 48,000 steps at 6,656 tokens per step (about the compute of the NCM SFT; it saw
+about 57% as many answer tokens), then the same 1,500 questions written one region at a time.
+One L40S, about 4.8 hours, about $9; the instance ended itself.
+
+| | ROUGE-L [95%] | precision | recall | 1-region | 2-4 | 5-8 | 9-16 | doubled words | repeated bigrams | regions exact / within 1 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| NCM 1B, one canvas (eval1500) | 0.222 [0.216, 0.228] | 0.237 | 0.239 | 0.31 | 0.22 | 0.24 | 0.20 | 6.2% | 21.0% | 20% / 49% |
+| NCM 1B, region by region | 0.207 [0.201, 0.213] | 0.241 | 0.209 | 0.32 | 0.20 | 0.23 | 0.19 | 8.5% | 27.4% | 16% / 41% |
+
+Paired: region by region minus one canvas -0.015 [-0.019, -0.012]; the 1B AR minus region by region
++0.030 [+0.025, +0.034].
+
+In words: writing one region at a time is worse than the single canvas, not better. It repeats
+more (seeing earlier regions as finished text did not stop doubled words, which happen inside a
+region), its length is no closer (it stops early more often: recall 0.209), and it gains only a
+hair on one-region answers (0.32 against 0.31). It takes about 111 generator passes per answer
+instead of 16 (2.8 s per answer on an L40S alone). So the single-canvas design holds up against
+the baseline a reviewer would ask for. Disclosures: it saw 57% as many answer tokens at equal
+compute, it starts from a generator pretrained for whole canvases, and it is one run.
+
 ### LLM judge and BERTScore on the 1,500 questions (`judge1500`, finished 17:07 Central, exit 0)
 
 Qwen2.5-7B-Instruct read the request, the reference and both answers, in both orders; "NCM
