@@ -1330,6 +1330,34 @@ levels lost only 0.001 ROUGE-L (`eval-a`), the shorter schedule is close to free
 reaches 3.1x at batch 64 but costs 0.010 ROUGE-L. Random weights, so answer length is fixed and
 quality is not measured here.
 
+### The 600M AR with large-batch SFT (`ar600-sft-big`, finished 03:42 Central 2026-11-27, exit 0)
+
+The 600M-token AR fine-tuned with the standard recipe (131,072 tokens x 1,525 steps, all steps
+finished), then the 1,500 questions in four shards. One Spot A10G, about 4.7 hours, about $4; the
+instance ended itself. Eval loss 1.380 (the 1B AR with the same recipe: 1.337). Paired on the same
+questions:
+
+| | ROUGE-L [95%] | precision | recall | hits 512 limit | by length |
+|---|---|---|---|---|---|
+| NCM 600M, small-batch SFT (eval1500) | 0.219 [0.213, 0.225] | 0.237 | 0.233 | 0% | 0.274 / 0.225 / 0.237 / 0.198 |
+| AR 600M, small-batch SFT (eval1500) | 0.244 [0.237, 0.251] | 0.266 | 0.258 | 19% | 0.340 / 0.257 / 0.262 / 0.217 |
+| AR 600M, large-batch SFT | 0.260 [0.252, 0.268] | 0.307 | 0.271 | 20% | 0.477 / 0.281 / 0.269 / 0.222 |
+| AR 1B, large-batch SFT (eval-a) | 0.248 [0.240, 0.256] | 0.323 | 0.247 | 18% | 0.366 / 0.286 / 0.266 / 0.208 |
+
+Paired changes: large over small batch at 600M +0.015 [+0.008, +0.022]; 600M over 1B, both
+large batch, +0.011 [+0.005, +0.018]; against the small-batch 600M NCM +0.040 [+0.034, +0.047]
+(not like for like; `gen600-sft-big` is running).
+
+In words: the large-batch recipe helps the 600M AR about as much as the 1B one (+0.015 against
++0.012). The surprise is that the 600M AR now scores above the 1B AR, although its eval loss is
+worse. Almost half of the gap sits in the 64 questions with one-region references: there the 1B AR
+runs to the 512-token limit on 19% of them against 5% for the 600M AR, and a looping answer to a
+15-token question scores near zero. The 1B AR also writes shorter answers overall (0.90x the
+reference against 1.00x), trading recall for precision. One SFT run each, so the order of the two
+ARs may be seed noise as much as a real effect; the eval loss says the 1B AR is the better model.
+For the NCM-vs-AR comparison, the fair pairs are each NCM against the AR with the same pretraining
+tokens and the same SFT recipe.
+
 ### Region-autoregressive baseline (`gen-region`, finished 22:28 Central 2026-11-26, exit 0)
 
 The 1B-pretrained generator fine-tuned on one-region examples (question plus answer so far as the
