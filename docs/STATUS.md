@@ -1486,6 +1486,35 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
+### Two-step levels on random halves, with Mean-Field selection (`gen-2step-mf`, finished 14:23 Central 2026-11-27, exit 0)
+
+The doubled-word experiment: the 1B-pretrained NCM fine-tuned with two-step full-resolution levels
+(each 32-position level chosen in two passes), the second pass trained on a random half per
+example, standard recipe (all 1,525 steps), then the 1,500 questions with the first half chosen
+every other position or by Mean-Field Parallel Decoding (arXiv 2606.15805, R = 2). One Spot L40S,
+about 11.3 hours, about $18; the instance ended itself. Compared with `gen-sft-big` (same recipe,
+one-step), paired:
+
+| | ROUGE-L [95%] | change vs one-step [95%] | doubled words | length vs reference | ends early / late | passes |
+|---|---|---|---|---|---|---|
+| one-step (`gen-sft-big`), 15 levels | 0.243 [0.237, 0.250] | | 5.6% | 1.07x | 26% / 51% | 16 |
+| two-step, every other, 15 levels | 0.235 [0.228, 0.241] | -0.009 [-0.012, -0.006] | 4.8% | 1.16x | 20% / 62% | 22 |
+| two-step, Mean-Field, 15 levels | 0.234 [0.228, 0.241] | -0.009 [-0.012, -0.006] | 5.2% | 1.16x | | 22 |
+| two-step, every other, 12 levels | 0.234 [0.228, 0.240] | -0.009 [-0.012, -0.006] | 5.1% | 1.16x | | 19 |
+| two-step, Mean-Field, 12 levels | 0.234 [0.228, 0.240] | -0.009 [-0.012, -0.006] | 5.5% | 1.16x | | 19 |
+
+Mean-Field minus every other, 15 levels: -0.000 [-0.000, +0.000].
+
+In words: two-step levels trim doubled words a little (5.6% to 4.8%) but cost 0.009 ROUGE-L and
+six more passes per answer, so they are not worth it. Most of the loss is length, not wording:
+answers run longer (1.16x the reference against 1.07x) and end late on 62% of questions, because
+level 1 got worse at BLANK in this fine-tune (training-eval BLANK accuracy 0.74 against 0.90),
+though only the fine levels changed. The shared weights paid for the extra second-pass task.
+Choosing the first half by Mean-Field coupling instead of every other position changes nothing
+measurable and slightly raises doubled words; the idea does not transfer to NCM's levels, where
+the first pass already sees every coarser level. One-step stays the default; two-step drops from
+the plan.
+
 ### Second SFT seed for the 600M AR (`ar600-sft-seed1`, finished 14:00 Central 2026-11-27, exit 0)
 
 `ar600-sft-big` with `--seed 1` (data order only), same 1,500 questions. One Spot A10G, about 4.6
