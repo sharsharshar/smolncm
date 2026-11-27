@@ -73,6 +73,8 @@ def main() -> None:
                              "scripts/prepare_region_ar.py data)")
     parser.add_argument("--levels", type=int, default=None,
                         help="NCM: run only the first N levels and decode from there (a shorter schedule, untrained)")
+    parser.add_argument("--pad-stop", choices=("sample", "map"), default="sample",
+                        help="NCM pad_regions models: each region decides padding alone, or one most likely end point")
     parser.add_argument("--two-step-select", choices=("alternate", "mean_field"), default="alternate",
                         help="NCM two-step levels: choose every other position first, or the Mean-Field half per region")
     parser.add_argument("--soft-decisions", action="store_true",
@@ -126,7 +128,7 @@ def main() -> None:
                   frequency_penalty=args.frequency_penalty, frequency_deficit=args.frequency_deficit,
                   adjacency_penalty=tuple(float(v) for v in args.adjacency_penalty.split(",") if v),
                   frequency_allowance=allowance, by_region=args.by_region, levels=args.levels,
-                  two_step_select=args.two_step_select)
+                  two_step_select=args.two_step_select, pad_stop=args.pad_stop)
     for prompt, _ in questions[: args.warmup]:
         if "ncm" in models:
             ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=0, **picker), args.device)

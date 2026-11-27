@@ -52,6 +52,10 @@ class GenerationSettings:
     # Decoding (arXiv 2606.15805) scores highest, which keeps look-alike positions apart. Use it
     # only with a two_step_random model.
     two_step_select: str = "alternate"
+    # pad_regions models only: "sample" lets each region's level-1 pick decide on its own whether it
+    # is padding (the answer then ends at the first padded region); "map" picks one end point that
+    # best fits every region's padding probability, then content regions never pick the PAD code.
+    pad_stop: str = "sample"
     mean_field_rounds: int = 2  # the paper's default R
 
 
@@ -157,6 +161,10 @@ def _generate_one(
             regions, more_fired = min(config.max_regions, regions + settings.more_growth), more_fired + 1
             continue
         break
+    if config.pad_regions and settings.pad_stop == "map":
+        pad_code = int(tokenizer.encode(torch.full((1, config.region_size), config.pad_id, device=device))[0][0, 0])
+        level1 = map_stop_picks(level1_logits, pad_code, config.schedule[0], settings.temperatures[0], rng,
+                                banned=(config.blank_id, config.more_id))
     blank = (level1 == config.blank_id).nonzero()
     if len(blank):
         regions = int(blank[0]) // config.schedule[0]
@@ -249,6 +257,31 @@ def _sketch(run: _Runner, config, regions, allow_more, settings, rng) -> tuple[T
     if config.pad_regions:
         logits[:, config.blank_id] = float("-inf")  # trained to pad spare regions, never to trim them
     return _pick(logits, settings.temperatures[0], rng), logits
+
+
+def monotone_stop(p_pad: Tensor) -> int:
+    """Number of content regions r (1..R) that best explains every region at once: regions before r
+    are content and the rest padding, scored by sum log(1 - p) before r plus sum log p from r on."""
+    p = p_pad.double().clamp(1e-12, 1 - 1e-12)
+    keep, drop = torch.log1p(-p), torch.log(p)
+    before = torch.cumsum(keep, 0)  # before[r - 1]: regions 0..r-1 kept
+    after = torch.flip(torch.cumsum(torch.flip(drop, [0]), 0), [0])  # after[r]: regions r.. padded
+    scores = before + torch.cat([after[1:], after.new_zeros(1)])
+    return int(scores.argmax()) + 1
+
+
+def map_stop_picks(logits: Tensor, pad_code: int, per_region: int, temperature: float,
+                   rng: torch.Generator | None, banned: Sequence[int] = ()) -> Tensor:
+    """Level-1 picks with one end point instead of one independent pad decision per region: the
+    monotone_stop cut from each region's probability of the all-PAD code, then content regions
+    choose among the other codes (and `banned` options) and the rest get the PAD code."""
+    p_pad = logits.float().softmax(dim=-1)[::per_region, pad_code]
+    regions = monotone_stop(p_pad)
+    content = logits.clone()
+    content[:, [pad_code, *banned]] = float("-inf")
+    picks = _pick(content, temperature, rng)
+    region_of = torch.arange(len(picks), device=picks.device) // per_region
+    return torch.where(region_of < regions, picks, torch.full_like(picks, pad_code))
 
 
 def mean_field_first(logits: Tensor, per_region: int, rounds: int = 2) -> Tensor:

@@ -265,6 +265,29 @@ def test_generation_can_stop_after_the_first_levels(tiny_generator_config, token
         generate(model, tokenizer, [3], replace(GREEDY, levels=config.num_levels + 1))
 
 
+def test_monotone_stop_picks_the_most_likely_single_cut():
+    from smolncm.generator.generate import monotone_stop
+
+    # P(region is padding): the end most consistent with all regions at once, not the first unsure one.
+    assert monotone_stop(torch.tensor([0.01, 0.3, 0.2, 0.9, 0.95])) == 3
+    assert monotone_stop(torch.tensor([0.01, 0.02, 0.03])) == 3  # nothing looks like padding
+    assert monotone_stop(torch.tensor([0.4, 0.99, 0.99])) == 1  # at least one region always stays
+
+
+def test_map_stop_fills_content_regions_then_pads_the_rest():
+    from smolncm.generator.generate import map_stop_picks
+
+    pad = 3
+    logits = torch.full((4, 6), -10.0)
+    logits[0, 1] = 5.0  # content
+    logits[1, pad], logits[1, 2] = 1.0, 0.0  # leans "pad" (p 0.73) between content regions
+    logits[2, 4] = 5.0  # content
+    logits[3, pad] = 5.0  # padding
+    picks = map_stop_picks(logits, pad, per_region=1, temperature=0.0, rng=None)
+    # One cut after region 3: region 2 keeps content (its best non-pad code), region 4 is padding.
+    assert picks.tolist() == [1, 2, 4, pad]
+
+
 def test_more_only_counts_in_the_last_position(tiny_generator_config, tokenizer):
     config = tiny_generator_config
     model = ScriptedModel(config, level0_regions=3, sketches=[[config.more_id, config.more_id, 4]])
