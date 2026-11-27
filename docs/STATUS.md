@@ -46,6 +46,8 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | the same, one end point chosen from all regions | BLANK, NCM 1B small | -0.007 [-0.010, -0.004] | pad-map |
 | training mix 40 / 45 / 15 up to 8 spare (uniform), BLANK kept | 60 / 25 / 15 up to 3, NCM 1B large | -0.006 [-0.009, -0.003] | gen-mix |
 | true length given to level 0 (200 questions) | level 0's guess, NCM 1B small | +0.006 overall, +0.05 on one-region answers | len-oracle |
+| AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 1B seed 0) | no guard | -0.002 [-0.006, +0.003] / -0.031 [-0.036, -0.025] / -0.013 [-0.018, -0.009] | ar-guard |
+| AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 600M seed 0) | no guard | +0.001 [-0.003, +0.006] / -0.027 [-0.032, -0.021] / -0.012 [-0.016, -0.007] | ar-guard |
 | frequency + adjacency penalties / soft decisions (500 questions) | plain decoding, NCM 1B small | -0.008 [-0.009, -0.006] (doubled words 6.2% to 3.1%) / -0.071 [-0.077, -0.065] | decode-fix |
 | two-step full-resolution levels on random halves (every other / Mean-Field first half) | one-step, NCM 1B large | -0.009 [-0.012, -0.006] / -0.009 [-0.012, -0.006] | gen-2step-mf |
 
@@ -1494,6 +1496,32 @@ Length placement again barely changed with the recipe.
   Spot A10G, about 5 hours, about $4.50, launched 09:23 Central.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
+
+### Loop guards for the AR (`ar-guard`, finished 15:42 Central 2026-11-27, exit 0)
+
+Both large-batch ARs (seed 0), the same 1,500 questions, greedy, with Hugging Face's repetition
+penalty (1.1 or 1.2) or a block on repeated 4-grams; both guards also count the question's tokens.
+One on-demand L40S (g6e.2xlarge), about 3.2 hours, about $7; the instance ended itself.
+
+| AR, large-batch SFT | ROUGE-L [95%] | change vs no guard [95%] | precision | recall | hits 512 limit | doubled words | repeated bigrams | length vs reference |
+|---|---|---|---|---|---|---|---|---|
+| 1B, no guard | 0.248 [0.240, 0.256] | | 0.323 | 0.247 | 18% | 3.1% | 39.8% | 0.90x |
+| 1B, penalty 1.1 | 0.247 [0.239, 0.254] | -0.002 [-0.006, +0.003] | 0.315 | 0.239 | 10% | 2.0% | 25.4% | 0.83x |
+| 1B, penalty 1.2 | 0.218 [0.212, 0.224] | -0.031 [-0.036, -0.025] | 0.267 | 0.217 | 6% | 1.4% | 14.1% | 0.81x |
+| 1B, 4-gram block | 0.235 [0.229, 0.241] | -0.013 [-0.018, -0.009] | 0.318 | 0.222 | 1% | 1.0% | 17.9% | 0.76x |
+| 600M, no guard | 0.260 [0.252, 0.268] | | 0.307 | 0.271 | 20% | 2.6% | 42.5% | 1.00x |
+| 600M, penalty 1.1 | 0.261 [0.253, 0.269] | +0.001 [-0.003, +0.006] | 0.313 | 0.262 | 8% | 1.6% | 24.3% | 0.89x |
+| 600M, penalty 1.2 | 0.233 [0.226, 0.240] | -0.027 [-0.032, -0.021] | 0.274 | 0.237 | 5% | 1.0% | 12.9% | 0.87x |
+| 600M, 4-gram block | 0.248 [0.242, 0.255] | -0.012 [-0.016, -0.007] | 0.308 | 0.244 | 1% | 0.9% | 18.3% | 0.86x |
+
+In words: the guards stop the looping but do not raise the AR's ROUGE-L. A light penalty (1.1)
+halves the answers that run to the limit and cuts repeated word pairs from about 40% to 25% at no
+cost; anything stronger costs 0.012-0.031, because it also forbids the repeats a correct answer
+needs (names, terms of the question) and shortens answers. So the AR's lead was not bought by
+looping: ROUGE-L charges little for a loop after a good start, and removing the loop adds little.
+For the paper, the unguarded AR stays the baseline (it scores as well as or better than any
+guard); penalty 1.1 is the guard to mention if a reader asks, since it reads better at the same
+score. Not judged; the judge would likely favour the guarded AR, which would widen its lead.
 
 ### Judge on the best-of-32 answers (`judge-mbr`, finished 15:39 Central 2026-11-27, exit 0)
 
