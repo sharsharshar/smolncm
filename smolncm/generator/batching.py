@@ -19,13 +19,49 @@ class CanvasMix:
     too_small: float = 0.15
     max_extra: int = 3
     max_fewer: int = 2
+    # When set, (canvas regions - true regions, probability) pairs replace the shares above, so
+    # level 1 trains on the sizes level 0 really asks for (scripts/level0_offsets.py).
+    offsets: tuple[tuple[int, float], ...] = ()
 
     def __post_init__(self) -> None:
         if abs(self.exact + self.too_big + self.too_small - 1.0) > 1e-6:
             raise ValueError("canvas mix shares must add up to 1")
+        if self.offsets and abs(sum(p for _, p in self.offsets) - 1.0) > 1e-6:
+            raise ValueError("canvas offset probabilities must add up to 1")
+
+
+def mix_offsets(mix: CanvasMix) -> dict[int, float]:
+    """The offset distribution the three shares imply (extra and fewer regions are uniform)."""
+    out = {0: mix.exact}
+    for k in range(1, mix.max_extra + 1):
+        out[k] = mix.too_big / mix.max_extra
+    for k in range(1, mix.max_fewer + 1):
+        out[-k] = mix.too_small / mix.max_fewer
+    return out
+
+
+def blend_offsets(counts: dict[int, int], base: CanvasMix, weight: float, lowest: int, highest: int
+                  ) -> tuple[tuple[int, float], ...]:
+    """`weight` of the measured offsets plus the rest of `base`'s, tails clipped to [lowest, highest].
+
+    The blend keeps every offset the old mix trained on, so the mix does not chase one model's
+    level 0 exactly; the new model's level 0 will err somewhat differently.
+    """
+    total = sum(counts.values())
+    out: dict[int, float] = {}
+    for offset, n in counts.items():
+        k = min(highest, max(lowest, offset))
+        out[k] = out.get(k, 0.0) + weight * n / total
+    for k, p in mix_offsets(base).items():
+        out[k] = out.get(k, 0.0) + (1 - weight) * p
+    return tuple(sorted(out.items()))
 
 
 def sample_canvas_regions(true: np.ndarray, mix: CanvasMix, max_regions: int, rng: np.random.Generator) -> np.ndarray:
+    if mix.offsets:
+        values, probs = zip(*mix.offsets)
+        offset = rng.choice(np.array(values), size=len(true), p=np.array(probs) / sum(probs))
+        return np.clip(true + offset, 1, max_regions)
     kind = rng.choice(3, size=len(true), p=[mix.exact, mix.too_big, mix.too_small])
     bigger = np.minimum(max_regions, true + rng.integers(1, mix.max_extra + 1, len(true)))
     smaller = np.maximum(1, true - rng.integers(1, mix.max_fewer + 1, len(true)))

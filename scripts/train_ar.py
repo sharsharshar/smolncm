@@ -38,6 +38,7 @@ def main() -> None:
     parser.add_argument("--compile", action="store_true", help="torch.compile (decided by the runbook's timing run)")
     parser.add_argument("--deadline", type=float, default=None, help="unix time to checkpoint, evaluate and stop")
     parser.add_argument("--checkpoint-every", type=int, default=defaults.checkpoint_every)
+    parser.add_argument("--seed", type=int, default=defaults.seed, help="data order (and fresh weights, if any)")
     parser.add_argument("--no-resume", action="store_true", help="ignore an existing last.pt and start over")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
@@ -48,7 +49,7 @@ def main() -> None:
                      grad_accum=args.grad_accum, seq_len=args.seq_len, lr=args.lr, warmup_steps=min(args.warmup_steps, args.steps),
                      eval_every=args.eval_every, eval_tokens_per_batch=args.eval_tokens_per_batch,
                      compile=args.compile, deadline=args.deadline, checkpoint_every=args.checkpoint_every,
-                     resume=not args.no_resume)
+                     resume=not args.no_resume, seed=args.seed)
     data = args.data or (Path("data/ar/pretrain") if args.stage == "pretrain" else Path("data/generator/sft"))
     overrides = {"num_hidden_layers": args.layers} if args.layers else None
     metrics = train_ar(config, data, args.out or Path("checkpoints") / f"ar-{args.stage}", args.device,

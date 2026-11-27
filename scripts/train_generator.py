@@ -6,6 +6,7 @@ H100:             python scripts/train_generator.py --stage pretrain
 """
 
 import argparse
+import json
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -46,6 +47,9 @@ def main() -> None:
                         help="length fix: spare regions of a too-big SFT canvas are padded at every level, never BLANK")
     parser.add_argument("--canvas-mix", default=None,
                         help="SFT canvas sizes as exact,too_big,too_small,max_extra,max_fewer (default 0.6,0.25,0.15,3,2)")
+    parser.add_argument("--canvas-offsets", type=Path, default=None,
+                        help="SFT canvas sizes from a scripts/level0_offsets.py file (its blended offsets); "
+                             "replaces --canvas-mix")
     parser.add_argument("--attention", choices=("auto", "sdpa", "flex"), default=defaults.attention)
     parser.add_argument("--compile", action="store_true", help="torch.compile (decided by the runbook's timing run)")
     parser.add_argument("--deadline", type=float, default=None, help="unix time to checkpoint, evaluate and stop")
@@ -78,6 +82,9 @@ def main() -> None:
     if args.canvas_mix:
         a, b, c, extra, fewer = args.canvas_mix.split(",")
         mix = CanvasMix(float(a), float(b), float(c), int(extra), int(fewer))
+    if args.canvas_offsets:
+        offsets = json.loads(args.canvas_offsets.read_text())["offsets"]
+        mix = CanvasMix(offsets=tuple((int(k), float(p)) for k, p in offsets.items()))
     metrics = train_generator(
         train_config, args.tokenizer, args.data or Path("data/generator") / args.stage,
         args.out or Path("checkpoints") / f"generator-{args.stage}", args.device, args.init_from, overrides, mix,

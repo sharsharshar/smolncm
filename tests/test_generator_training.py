@@ -2,11 +2,12 @@ import json
 from dataclasses import asdict
 
 import numpy as np
+import pytest
 import torch
 
 from conftest import padded_answers
 from smolncm.data.pairs import PairBatch, PairWriter
-from smolncm.generator.batching import CanvasMix, sample_canvas_regions, to_generator_batch
+from smolncm.generator.batching import CanvasMix, blend_offsets, mix_offsets, sample_canvas_regions, to_generator_batch
 from smolncm.generator.train import GeneratorTrainConfig, load_generator, train_generator
 from smolncm.tokenizer import NCMTokenizer
 
@@ -20,6 +21,33 @@ def test_canvas_mix_matches_its_shares():
     shares = [(canvas == true).mean(), (canvas > true).mean(), (canvas < true).mean()]
     assert np.allclose(shares, [0.6, 0.25, 0.15], atol=0.015)
     assert canvas.max() <= 11 and canvas.min() >= 6  # at most 3 extra, 2 fewer
+
+
+def test_offset_mix_follows_its_distribution_and_stays_in_range():
+    rng = np.random.default_rng(0)
+    true = np.full(20_000, 14)
+    mix = CanvasMix(offsets=((-1, 0.25), (0, 0.25), (4, 0.5)))
+    canvas = sample_canvas_regions(true, mix, max_regions=16, rng=rng)
+    assert np.allclose([(canvas == 13).mean(), (canvas == 14).mean()], [0.25, 0.25], atol=0.015)
+    assert (canvas == 16).mean() > 0.48, "14 + 4 is clipped to the 16 regions that exist"
+    one = sample_canvas_regions(np.ones(100, dtype=int), mix, max_regions=16, rng=rng)
+    assert one.min() == 1
+
+
+def test_offset_mix_must_add_up_to_one():
+    with pytest.raises(ValueError):
+        CanvasMix(offsets=((0, 0.5), (1, 0.4)))
+
+
+def test_blended_offsets_mix_the_measurement_with_the_shares_and_clip_the_tails():
+    # The default mix as offsets: exact 0.6, +1..+3 at 0.25 / 3 each, -1..-2 at 0.15 / 2 each.
+    base = mix_offsets(CanvasMix())
+    assert base[0] == pytest.approx(0.6) and base[3] == pytest.approx(0.25 / 3) and base[-2] == pytest.approx(0.075)
+    blended = dict(blend_offsets({0: 30, 6: 50, 11: 20}, CanvasMix(), weight=0.5, lowest=-4, highest=8))
+    assert sum(blended.values()) == pytest.approx(1.0)
+    assert blended[0] == pytest.approx(0.5 * 0.3 + 0.5 * 0.6)
+    assert blended[8] == pytest.approx(0.5 * 0.2), "offsets past the highest land on it"
+    assert blended[-1] == pytest.approx(0.5 * 0.075)
 
 
 def test_pretraining_canvas_is_exact_and_sft_widens_the_answer():
