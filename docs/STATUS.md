@@ -1303,6 +1303,33 @@ reference); 18% still loop to the 512-token limit. By reference length 0.37 / 0.
 Against the 1B NCM with the old small-batch SFT the gap is now 0.026 [0.019, 0.034], but that is
 not like for like: the NCM with the same recipe (`gen-sft-big`) is running.
 
+### Speed of fewer levels (`speed-levels`, finished 03:14 Central 2026-11-27, exit 0)
+
+One Spot L40S, about 2 hours with compilation, about $3.20; the instance ended itself. Random
+weights, bf16, both models compiled (AR on a static KV cache), 60-token prompt, as in `speed15`.
+Seconds per batch, with NCM's speedup over the AR in brackets:
+
+| batch | answer tokens | AR | 15 levels | 13 | 12 | 11 | 10 | 15 / 12 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 32 | 0.281 | 0.256 (1.1x) | 0.225 (1.2x) | 0.182 (1.5x) | 0.168 (1.7x) | 0.146 (1.9x) | 1.40 |
+| 1 | 128 | 1.146 | 0.278 (4.1x) | 0.217 (5.3x) | 0.195 (5.9x) | 0.171 (6.7x) | 0.150 (7.6x) | 1.42 |
+| 1 | 512 | 4.476 | 0.253 (17.7x) | 0.215 (20.8x) | 0.208 (21.5x) | 0.174 (25.7x) | 0.150 (29.8x) | 1.22 |
+| 16 | 32 | 0.305 | 0.272 (1.1x) | 0.238 (1.3x) | 0.198 (1.5x) | 0.186 (1.6x) | 0.159 (1.9x) | 1.38 |
+| 16 | 128 | 1.197 | 0.315 (3.8x) | 0.254 (4.7x) | 0.231 (5.2x) | 0.213 (5.6x) | 0.185 (6.5x) | 1.37 |
+| 16 | 512 | 4.810 | 0.956 (5.0x) | 0.763 (6.3x) | 0.676 (7.1x) | 0.581 (8.3x) | 0.479 (10.0x) | 1.42 |
+| 64 | 32 | 0.361 | 0.300 (1.2x) | 0.260 (1.4x) | 0.225 (1.6x) | 0.214 (1.7x) | 0.180 (2.0x) | 1.33 |
+| 64 | 128 | 1.423 | 0.945 (1.5x) | 0.750 (1.9x) | 0.668 (2.1x) | 0.570 (2.5x) | 0.469 (3.0x) | 1.42 |
+| 64 | 512 | 5.703 | 3.826 (1.5x) | 3.011 (1.9x) | 2.642 (2.2x) | 2.252 (2.5x) | 1.860 (3.1x) | 1.45 |
+
+In words: yes, fewer levels speed things up at large batches too, by about as much as the compute
+saved. At batch 64 with long answers the GPU is busy computing, so 12 levels (172 positions per
+region instead of 268, 36% fewer) runs 1.45x faster, close to the 1.56x the position count allows.
+That lifts NCM's lead over the AR there from 1.5x to 2.2x. At batch 1 the time is mostly fixed cost
+per pass, so the gain is similar (1.2-1.4x) but comes from running 13 passes instead of 16. Since 12
+levels lost only 0.001 ROUGE-L (`eval-a`), the shorter schedule is close to free speed; 10 levels
+reaches 3.1x at batch 64 but costs 0.010 ROUGE-L. Random weights, so answer length is fixed and
+quality is not measured here.
+
 ### Region-autoregressive baseline (`gen-region`, finished 22:28 Central 2026-11-26, exit 0)
 
 The 1B-pretrained generator fine-tuned on one-region examples (question plus answer so far as the
