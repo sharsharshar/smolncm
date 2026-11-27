@@ -34,6 +34,9 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | large-batch SFT recipe (NCM 1B / 600M) | small-batch SFT | +0.021 [+0.018, +0.025] / +0.019 [+0.016, +0.023] | gen-sft-big, gen600-sft-big |
 | large-batch SFT recipe (AR 1B / 600M) | small-batch SFT | +0.012 [+0.004, +0.019] / +0.015 [+0.008, +0.022] | eval-a, ar600-sft-big |
 | stop after 13 / 12 / 11 / 10 levels | 15 levels, NCM 1B small | -0.000 / -0.001 / -0.004 / -0.010 | eval-a |
+| stop after 12 levels | 15 levels, NCM 1B large | -0.001 [-0.001, -0.000] | eval-12 |
+| best of 16 / 32 candidates by agreement (LCS F1), 12 levels | one sample, NCM 1B large, 12 levels | +0.014 [+0.012, +0.017] / +0.018 [+0.015, +0.021] (judge check pending) | eval-12 |
+| true length given to level 0, 12 levels | level 0's guess, NCM 1B large, 12 levels | +0.013 [+0.009, +0.016] | eval-12 |
 | region-autoregressive NCM, equal compute | single canvas, NCM 1B small | -0.015 [-0.019, -0.012] | gen-region |
 | region-autoregressive NCM, equal answer tokens (5.7x SFT compute, 7x slower answers) | single canvas, NCM 1B large | -0.000 [-0.004, +0.003] | gen-region-eq |
 | spare regions padded at every level instead of BLANK (with 40 / 45 / 15 mix) | BLANK, NCM 1B small | -0.010 [-0.014, -0.007] | gen-pad |
@@ -1487,6 +1490,35 @@ Length placement again barely changed with the recipe.
   Spot A10G, about 5 hours, about $4.50, launched 09:23 Central.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
+
+### The best model at 12 levels, and choosing among candidates (`eval-12`, finished 14:51 Central 2026-11-27, exit 0)
+
+`gen-sft-big` (1B NCM, large-batch SFT) stopped after 12 levels, the new standard, with level 0's
+guess, the true length, and the candidate most in agreement with the others among 16 or 32
+(`most_agreed`: mean token-level longest-common-subsequence F1 against the other candidates). One
+on-demand L40S, about 4.3 hours, about $8; the instance ended itself. Seconds were measured with
+up to six benchmark processes sharing the GPU, so compare passes, not seconds.
+
+| 1B NCM, large-batch SFT | ROUGE-L [95%] | change [95%] | precision | recall | 1-region | 2-4 | 5-8 | 9-16 | passes |
+|---|---|---|---|---|---|---|---|---|---|
+| 15 levels | 0.243 [0.237, 0.250] | | 0.250 | 0.259 | 0.356 | 0.258 | 0.260 | 0.213 | 16 |
+| 12 levels | 0.242 [0.236, 0.249] | -0.001 [-0.001, -0.000] vs 15 | 0.250 | 0.258 | 0.356 | 0.257 | 0.260 | 0.212 | 13 |
+| 12 levels, true length | 0.255 [0.248, 0.262] | +0.013 [+0.009, +0.016] vs 12 | 0.279 | 0.243 | 0.467 | 0.276 | 0.268 | 0.215 | 12 |
+| 12 levels, best of 16 | 0.257 [0.250, 0.264] | +0.014 [+0.012, +0.017] vs 12 | 0.266 | 0.269 | 0.381 | 0.283 | 0.274 | 0.221 | 210 |
+| 12 levels, best of 32 | 0.261 [0.254, 0.268] | +0.018 [+0.015, +0.021] vs 12 | 0.273 | 0.273 | 0.383 | 0.292 | 0.277 | 0.223 | 419 |
+| AR 1B, large-batch SFT | 0.248 [0.240, 0.256] | | 0.323 | 0.247 | 0.366 | 0.286 | 0.266 | 0.208 | |
+
+In words: 12 levels again costs nothing measurable (0.001). Choosing among candidates now helps a
+lot, unlike on the small model in `bench-infer`: the best of 32 gains 0.018 and lands above the
+1B AR (0.261 against 0.248), with gains in every length bucket and without longer answers (1.05x
+the reference). Most of it is a better pick of wording, not of length. The true length alone is
+worth 0.013, mostly on one-region answers (0.467 against 0.356). Three cautions before this goes
+in the paper. First, the pick rewards agreement measured almost exactly as ROUGE-L measures
+overlap, so part of the gain may be the metric agreeing with itself; `judge-mbr` runs the judge on
+the best-of-32 answers to check. Second, it costs 16-32 full generations: about 70x and 140x the
+AR's FLOPs per answer token at 12 levels, though the candidates are independent and could run as
+one batch. Third, the AR was not given the same treatment (sampled candidates, same pick); a fair
+comparison of best-of-N needs that too.
 
 ### Region by region with equal answer tokens (`gen-region-eq`, finished 14:41 Central 2026-11-27, exit 0)
 
