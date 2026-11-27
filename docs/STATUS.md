@@ -1433,6 +1433,27 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
+### Judge and BERTScore on the large-batch models (`judge-big`, finished 10:54 Central 2026-11-27, exit 0)
+
+Same judge and settings as `judge1500` (Qwen2.5-7B-Instruct, both orders, reference shown;
+BERTScore rescaled). One Spot L40S, about 25 minutes, about $0.70; the instance ended itself.
+
+| pairing (both large-batch SFT unless noted) | first preferred [95%] | first wins | second wins | split | BERTScore first | BERTScore second |
+|---|---|---|---|---|---|---|
+| NCM 1B vs AR 1B | 0.33 [0.31, 0.34] | 12% | 47% | 42% | 0.11 | 0.14 |
+| NCM 600M vs AR 600M | 0.31 [0.30, 0.33] | 10% | 49% | 42% | 0.09 | 0.16 |
+| NCM 1B, small-batch vs large-batch SFT | 0.43 [0.42, 0.44] | 15% | 28% | 58% | 0.05 | 0.11 |
+
+In words: the judge agrees the recipe made the NCM better (the large-batch model is preferred
+0.57 to 0.43 and its BERTScore doubles, 0.05 to 0.11), but it does not see the near tie ROUGE-L
+shows at 1B. The AR is still preferred about two to one and wins decisively four times as often
+as the NCM; the gap is a little wider than with the old recipe (NCM preferred 0.36 then, 0.33
+now), because the recipe improved the AR's answers as the judge reads them too (BERTScore 0.09 to
+0.14). So ROUGE-L, which rewards getting the right words in roughly the right place, now puts the
+two level at 1B, while a reader still finds NCM's text less coherent. Both measures should go in
+the paper side by side; the gap between them is itself the finding about what NCM gets wrong.
+Same disclosures as `judge1500`: one 7B judge, first-position lean 0.21.
+
 ### Region-autoregressive baseline (`gen-region`, finished 22:28 Central 2026-11-26, exit 0)
 
 The 1B-pretrained generator fine-tuned on one-region examples (question plus answer so far as the
