@@ -1234,6 +1234,35 @@ the NCM jobs wait for an L40S, which had no capacity in any zone all afternoon):
   SFT recipe (about 9.5 hours, $18) and MBR at 16 and 32 candidates on the best length setup.
 - `gen-pad`'s first attempt (A10G) ran out of memory after 8 minutes (about $0.15).
 
+### Fewer levels, and the AR with large-batch SFT (`eval-a`, finished 00:29 Central 2026-11-27, exit 0)
+
+One Spot L40S, about 1.5 hours, about $1.50; the instance ended itself. Same 1,500 questions.
+
+Fewer levels without retraining: the 1B NCM stopped after its first K levels and decoded from there
+(each level sees only the levels before it, so this is the same model a K-level schedule would
+give, apart from how the shared weights were spent). Change against all 15 levels, paired:
+
+| levels | positions per region | NCM compute vs AR | ROUGE-L [95%] | change vs 15 [95%] | doubled words |
+|---|---|---|---|---|---|
+| 15 | 268 | 6.9x | 0.222 [0.216, 0.228] | | 6.2% |
+| 13 | 204 | 5.3x | 0.222 [0.216, 0.228] | -0.000 [-0.001, +0.000] | 6.3% |
+| 12 | 172 | 4.4x | 0.222 [0.216, 0.227] | -0.001 [-0.001, -0.000] | 6.4% |
+| 11 | 140 | 3.6x | 0.218 [0.212, 0.224] | -0.004 [-0.005, -0.003] | 6.7% |
+| 10 | 108 | 2.8x | 0.212 [0.206, 0.218] | -0.010 [-0.011, -0.008] | 8.6% |
+
+In words: the last three levels do nothing measurable. Stopping at 12 levels cuts NCM's compute by
+36% (6.9x to 4.4x the AR's per token) for a ROUGE-L change of 0.001; at 11 the cost is 0.004, at
+10 it is 0.010 and doubled words start to climb. The generator was never accurate enough at those
+levels (36-46% of codes right) to use what the tokenizer could still add there. 12 levels is the
+candidate for the shorter schedule.
+
+The 1B AR with the 10B AR's SFT recipe (`ar-sft-big`, 131,072-token batches, 1,525 steps, 200M
+tokens): ROUGE-L 0.248 [0.240, 0.256] against 0.237 with the small-batch recipe, +0.012 [+0.004,
++0.019] paired. Precision rose from 0.261 to 0.323 and answers got shorter (median 0.90x the
+reference); 18% still loop to the 512-token limit. By reference length 0.37 / 0.29 / 0.27 / 0.21.
+Against the 1B NCM with the old small-batch SFT the gap is now 0.026 [0.019, 0.034], but that is
+not like for like: the NCM with the same recipe (`gen-sft-big`) is running.
+
 ### Region-autoregressive baseline (`gen-region`, finished 22:28 Central 2026-11-26, exit 0)
 
 The 1B-pretrained generator fine-tuned on one-region examples (question plus answer so far as the
