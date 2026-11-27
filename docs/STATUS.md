@@ -38,7 +38,7 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | large-batch SFT recipe (AR 1B / 600M) | small-batch SFT | +0.012 [+0.004, +0.019] / +0.015 [+0.008, +0.022] | eval-a, ar600-sft-big |
 | stop after 13 / 12 / 11 / 10 levels | 15 levels, NCM 1B small | -0.000 / -0.001 / -0.004 / -0.010 | eval-a |
 | stop after 12 levels | 15 levels, NCM 1B large | -0.001 [-0.001, -0.000] | eval-12 |
-| best of 16 / 32 candidates by agreement (LCS F1), 12 levels | one sample, NCM 1B large, 12 levels | +0.014 [+0.012, +0.017] / +0.018 [+0.015, +0.021] (judge check pending) | eval-12 |
+| best of 16 / 32 candidates by agreement (LCS F1), 12 levels | one sample, NCM 1B large, 12 levels | +0.014 [+0.012, +0.017] / +0.018 [+0.015, +0.021]; judge: best of 32 preferred 0.52 [0.50, 0.53], against the AR unchanged (0.33) | eval-12, judge-mbr |
 | true length given to level 0, 12 levels | level 0's guess, NCM 1B large, 12 levels | +0.013 [+0.009, +0.016] | eval-12 |
 | region-autoregressive NCM, equal compute | single canvas, NCM 1B small | -0.015 [-0.019, -0.012] | gen-region |
 | region-autoregressive NCM, equal answer tokens (5.7x SFT compute, 7x slower answers) | single canvas, NCM 1B large | -0.000 [-0.004, +0.003] | gen-region-eq |
@@ -1494,6 +1494,26 @@ Length placement again barely changed with the recipe.
   Spot A10G, about 5 hours, about $4.50, launched 09:23 Central.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
+
+### Judge on the best-of-32 answers (`judge-mbr`, finished 15:39 Central 2026-11-27, exit 0)
+
+Same judge and settings as `judge-big`. One on-demand A10G, about 40 minutes, about $0.70; the
+instance ended itself.
+
+| pairing | first preferred [95%] | first wins | second wins | split | BERTScore first | BERTScore second |
+|---|---|---|---|---|---|---|
+| NCM 1B best of 32 (12 levels) vs AR 1B seed 0 | 0.33 [0.31, 0.34] | 12% | 47% | 42% | 0.13 | 0.14 |
+| NCM 1B one sample vs best of 32 (both 12 levels) | 0.48 [0.47, 0.50] | 16% | 19% | 66% | 0.10 | 0.13 |
+| for reference: NCM 1B one sample (15 levels) vs AR 1B seed 0 (`judge-big`) | 0.33 [0.31, 0.34] | 12% | 47% | 42% | 0.11 | 0.14 |
+
+In words: the judge sees only a small part of the ROUGE-L gain. It prefers the best-of-32 answer
+to the single sample 0.52 to 0.48, and two thirds of its verdicts split; against the AR, best of
+32 does no better than one sample (0.33 either way; only 66 of 1,500 verdicts are identical
+between the two runs, so the matching shares are a coincidence). BERTScore rises a little (0.10
+to 0.13). So most of the +0.018 ROUGE-L is the pick agreeing with the metric it resembles: it
+favours the candidate whose wording overlaps the others most, which overlaps the reference more,
+without reading better. Best of N stays an inference setting worth noting, not a result that
+closes the gap; the AR-with-candidates comparison is not worth running for the paper's main claim.
 
 ### A wider training mix, BLANK kept (`gen-mix`, finished 15:00 Central 2026-11-27, exit 0)
 
