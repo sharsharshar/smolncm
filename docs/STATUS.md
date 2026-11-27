@@ -1234,6 +1234,28 @@ the NCM jobs wait for an L40S, which had no capacity in any zone all afternoon):
   SFT recipe (about 9.5 hours, $18) and MBR at 16 and 32 candidates on the best length setup.
 - `gen-pad`'s first attempt (A10G) ran out of memory after 8 minutes (about $0.15).
 
+### The pad-regions length fix, first result (`gen-pad`, finished 00:31 Central 2026-11-27, exit 0)
+
+The 1B-pretrained NCM with `--pad-regions` and the 40 / 45 / 15 mix (up to 8 spare regions), old
+small-batch SFT recipe (2,048 x 48,000, all steps finished), then 1,500 questions. One L40S, about
+5.4 hours, about $10, plus two failed starts (out of memory: A10G about $0.15, L40S about $0.25).
+
+| | ROUGE-L [95%] | change vs BLANK model, paired | precision | recall | 1-region | ends early / late |
+|---|---|---|---|---|---|---|
+| BLANK model (eval1500), percentile 0.7 | 0.222 [0.216, 0.228] | | 0.237 | 0.239 | 0.31 | 28% / 52% |
+| padded, percentile 0.7 | 0.212 [0.206, 0.218] | -0.010 [-0.014, -0.007] | 0.253 | 0.207 | 0.28 | 54% / 28% |
+| padded, percentile 0.9 | 0.213 [0.207, 0.219] | -0.009 [-0.012, -0.006] | 0.249 | 0.210 | 0.28 | 54% / 30% |
+| padded, true length | 0.220 [0.214, 0.226] | -0.002 [-0.005, +0.002] | 0.272 | 0.200 | 0.33 | 51% / 0% |
+
+In words: the fix moved the failure from too long to too short. With padding allowed, the model
+now ends the answer early on about half the questions, even when given exactly the right canvas
+(51%), so recall fell and ROUGE-L with it. It still does not know where the answer ends; it now
+hedges by padding instead of by filling. A likely part of it is the sampling: level 1 picks each
+region's code at temperature 1.0 on its own, so any region with a moderate chance of being padding
+ends the answer there. `--pad-stop map` (bad5538) instead picks the one end point that best fits
+all regions' padding probabilities; `pad-map` tests it on this model without retraining.
+Confounds: the mix changed together with padding, and one run.
+
 ### Fewer levels, and the AR with large-batch SFT (`eval-a`, finished 00:29 Central 2026-11-27, exit 0)
 
 One Spot L40S, about 1.5 hours, about $1.50; the instance ended itself. Same 1,500 questions.
