@@ -96,6 +96,8 @@ def main() -> None:
     parser.add_argument("--models", default="ncm,ar",
                         help="which models to answer with; one alone skips the other's answers (AR's take ~10 s each)")
     parser.add_argument("--max-new-tokens", type=int, default=512, help="AR limit; NCM's max is max_regions x region")
+    parser.add_argument("--ar-repetition-penalty", type=float, default=1.0, help="AR loop guard (1.0: off)")
+    parser.add_argument("--ar-no-repeat-ngram", type=int, default=0, help="AR loop guard: n-grams never repeated (0: off)")
     parser.add_argument("--warmup", type=int, default=3, help="untimed answers first (kernels, caches)")
     parser.add_argument("--out", type=Path, default=Path("runs/bench/latest"))
     parser.add_argument("--shard", default="0/1",
@@ -104,6 +106,7 @@ def main() -> None:
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
     shard, shards = (int(v) for v in args.shard.split("/"))
+    guards = dict(repetition_penalty=args.ar_repetition_penalty, no_repeat_ngram=args.ar_no_repeat_ngram)
 
     from transformers import LlamaForCausalLM
 
@@ -152,7 +155,7 @@ def main() -> None:
                 pair.append(Answer("ncm", qid, ncm_text, len(reference), len(gen.tokens), seconds, gen.generator_passes,
                                    rouge_l(ncm_text, ref_text), gen.regions, gen.level0_regions, gen.more_fired))
             if ar is not None:
-                ar_tokens, passes, hit_limit, ar_seconds = timed_ar_answer(ar, prompt, args.max_new_tokens, args.device)
+                ar_tokens, passes, hit_limit, ar_seconds = timed_ar_answer(ar, prompt, args.max_new_tokens, args.device, **guards)
                 ar_text = text.decode(ar_tokens)
                 pair.append(Answer("ar", qid, ar_text, len(reference), len(ar_tokens), ar_seconds, passes,
                                    rouge_l(ar_text, ref_text), hit_limit=hit_limit))

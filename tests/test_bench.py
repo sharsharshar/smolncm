@@ -93,3 +93,14 @@ def test_ar_answer_stops_at_im_end_and_counts_its_steps():
     assert 1 <= passes <= 8 and len(tokens) <= passes
     assert hit_limit == (passes == 8 and 2 not in tokens)
     assert 2 not in tokens  # IM_END is the stop marker, never part of the answer
+
+
+def test_ar_loop_guard_blocks_repeated_ngrams():
+    torch.manual_seed(0)
+    model = build_ar(ar_config(vocab_size=16, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+                               num_attention_heads=4, num_key_value_heads=2)).eval()
+    plain, _, _ = ar_answer(model, prompt=[5, 6, 7], max_new_tokens=40, device="cpu")
+    guarded, _, _ = ar_answer(model, prompt=[5, 6, 7], max_new_tokens=40, device="cpu", no_repeat_ngram=2)
+    repeats = lambda seq: len(list(zip(seq, seq[1:]))) - len(set(zip(seq, seq[1:])))  # noqa: E731
+    assert repeats([5, 6, 7, *plain]) > 0, "a tiny random model loops without the guard"
+    assert repeats([5, 6, 7, *guarded]) == 0, "no token pair repeats, prompt included"

@@ -107,20 +107,26 @@ def ncm_answer(model, tokenizer, prompt: Sequence[int], settings: GenerationSett
 
 
 @torch.no_grad()
-def ar_answer(model, prompt: Sequence[int], max_new_tokens: int, device: str) -> tuple[list[int], int, bool]:
-    """Greedy answer cut at im_end: (tokens, decode steps, hit the token limit)."""
+def ar_answer(model, prompt: Sequence[int], max_new_tokens: int, device: str, repetition_penalty: float = 1.0,
+              no_repeat_ngram: int = 0) -> tuple[list[int], int, bool]:
+    """Greedy answer cut at im_end: (tokens, decode steps, hit the token limit).
+
+    The loop guards are Hugging Face's own (both count the prompt too); off by default, as in
+    every benchmark before this one.
+    """
     ids = torch.tensor([[START_ID, *prompt]], device=device)
     out = model.generate(ids, max_new_tokens=max_new_tokens, do_sample=False, eos_token_id=IM_END_ID,
-                         pad_token_id=model.config.pad_token_id or 0)[0, ids.shape[1]:].tolist()
+                         pad_token_id=model.config.pad_token_id or 0, repetition_penalty=repetition_penalty,
+                         no_repeat_ngram_size=no_repeat_ngram)[0, ids.shape[1]:].tolist()
     if IM_END_ID in out:
         return out[: out.index(IM_END_ID)], out.index(IM_END_ID) + 1, False
     return out, len(out), len(out) >= max_new_tokens
 
 
-def timed_ar_answer(model, prompt, max_new_tokens: int, device: str):
+def timed_ar_answer(model, prompt, max_new_tokens: int, device: str, **guards):
     _sync(device)
     start = time.perf_counter()
-    tokens, passes, hit_limit = ar_answer(model, prompt, max_new_tokens, device)
+    tokens, passes, hit_limit = ar_answer(model, prompt, max_new_tokens, device, **guards)
     _sync(device)
     return tokens, passes, hit_limit, time.perf_counter() - start
 
