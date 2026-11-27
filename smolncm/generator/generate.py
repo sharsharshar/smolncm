@@ -47,6 +47,12 @@ class GenerationSettings:
     # trained with nested dropout, so its decoder reads a truncated canvas; this measures what a
     # shorter schedule would cost without retraining anything.
     levels: int | None = None
+    # Two-step levels: which half is chosen first. "alternate" is every other position (what
+    # two_step models train on); "mean_field" takes, per region, the half that Mean-Field Parallel
+    # Decoding (arXiv 2606.15805) scores highest, which keeps look-alike positions apart. Use it
+    # only with a two_step_random model.
+    two_step_select: str = "alternate"
+    mean_field_rounds: int = 2  # the paper's default R
 
 
 @dataclass(frozen=True)
@@ -166,10 +172,13 @@ def _generate_one(
         picked = _pick(logits, settings.temperatures[level], rng)
         passes += run.cost
         if level in config.two_step_levels:
-            # Keep every other pick, then choose the rest with those on the canvas. The second pass
+            # Keep half the picks, then choose the rest with those on the canvas. The second pass
             # sees the hard picks even with soft decisions: that canvas is built by the training code.
-            first = torch.arange(len(picked), device=picked.device) % 2 == 0
-            second = run.level(level, half_chosen_canvas(tokenizer, level, so_far, picked[None]), chosen=first)
+            if settings.two_step_select == "mean_field":
+                first = mean_field_first(logits, config.schedule[level], settings.mean_field_rounds)
+            else:
+                first = torch.arange(len(picked), device=picked.device) % 2 == 0
+            second = run.level(level, half_chosen_canvas(tokenizer, level, so_far, picked[None], first), chosen=first)
             picked = torch.where(first, picked, _pick(second, settings.temperatures[level], rng))
             logits = torch.where(first[:, None], logits, second)
             passes += run.cost
@@ -240,6 +249,34 @@ def _sketch(run: _Runner, config, regions, allow_more, settings, rng) -> tuple[T
     if config.pad_regions:
         logits[:, config.blank_id] = float("-inf")  # trained to pad spare regions, never to trim them
     return _pick(logits, settings.temperatures[0], rng), logits
+
+
+def mean_field_first(logits: Tensor, per_region: int, rounds: int = 2) -> Tensor:
+    """(n, options) -> (n,) bool: the half of each region to choose first.
+
+    Mean-Field Parallel Decoding (arXiv 2606.15805, Algorithm 1): confidence c_i is the log-margin
+    between the top two options; D_ij = 1 - JSD(p_i, p_j) / ln 2, normalized by its maximum, with
+    D_ii = 0; q = sigmoid(c), then `rounds` times q = sigmoid(c - D q). The paper commits q >= 0.95;
+    here the second pass always takes the rest, so each region keeps its top half by q instead.
+    Pairs are only formed inside a region: regions are written independently.
+    """
+    with torch.autocast(device_type=logits.device.type, enabled=False):
+        log_p = logits.float().log_softmax(dim=-1).view(-1, per_region, logits.shape[-1])  # (R, k, V)
+        top2 = log_p.topk(2, dim=-1).values
+        c = top2[..., 0] - top2[..., 1]  # (R, k)
+        p = log_p.exp()
+        mix = (p[:, :, None] + p[:, None, :]) / 2  # (R, k, k, V)
+        kl = lambda a, log_a: (a * (log_a - mix.clamp_min(1e-30).log())).sum(-1)  # noqa: E731
+        jsd = (kl(p[:, :, None], log_p[:, :, None]) + kl(p[:, None, :], log_p[:, None, :])) / 2
+        d = 1 - jsd / torch.log(torch.tensor(2.0))
+        d = d * (1 - torch.eye(per_region, device=d.device))
+        d = d / d.amax(dim=(1, 2), keepdim=True).clamp_min(1e-12)
+        q = torch.sigmoid(c)
+        for _ in range(rounds):
+            q = torch.sigmoid(c - (d @ q[..., None])[..., 0])
+        keep = q.topk((per_region + 1) // 2, dim=-1).indices
+        first = torch.zeros_like(q, dtype=torch.bool).scatter_(1, keep, True)
+    return first.view(-1)
 
 
 def soft_codes(logits: Tensor, codebook: Tensor, soft_temperature: float) -> Tensor:

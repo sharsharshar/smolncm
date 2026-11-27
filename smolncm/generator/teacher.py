@@ -79,12 +79,16 @@ def build_teacher_inputs(
             rate = config.corruption[min(level, config.num_levels - 2)] if corrupt else 0.0
             fed = _corrupt(ids[level], rate, config.codebook_sizes[level], generator)
         if two_step:
-            first = torch.arange(level_labels.shape[1], device=canvas.device) % 2 == 0
-            # First pass: the canvas already appended, graded on every other position. Second
-            # pass: the same canvas plus those positions' codes, graded on the rest.
-            canvases.append(half_chosen_canvas(tokenizer, level, canvas, fed))
+            if config.two_step_random:
+                first = torch.rand(level_labels.shape, generator=generator, device=canvas.device) < 0.5
+            else:
+                first = (torch.arange(level_labels.shape[1], device=canvas.device) % 2 == 0)[None]
+            # First pass: the canvas already appended, graded on the first half. Second pass: the
+            # same canvas plus those positions' codes, graded on the rest.
+            canvases.append(half_chosen_canvas(tokenizer, level, canvas, fed, first))
             valid += [level_valid, level_valid]
-            labels += [torch.where(first[None], level_labels, IGNORE), torch.where(~first[None], level_labels, IGNORE)]
+            labels += [torch.where(first, level_labels, IGNORE), torch.where(~first, level_labels, IGNORE)]
+            first = first if config.two_step_random else first[0]
             block_levels += [level, level]
             chosen += [None, first]
         else:
@@ -103,16 +107,20 @@ def build_teacher_inputs(
 
 
 @torch.no_grad()
-def half_chosen_canvas(tokenizer: NCMTokenizer, level: int, canvas: Tensor, ids: Tensor) -> Tensor:
+def half_chosen_canvas(tokenizer: NCMTokenizer, level: int, canvas: Tensor, ids: Tensor,
+                       first: Tensor | None = None) -> Tensor:
     """Input for the second pass of a two-step level: `canvas` (B, L, d, everything before this
-    level) plus this level's codes at every other position, shrunk to the level's positions.
+    level) plus this level's codes at the first-half positions (`first`, (n,) or (B, n) bool;
+    default every other position), shrunk to the level's positions.
 
     Training and generation both build it here, so the second pass sees the same thing in both.
     """
     quantizer = tokenizer.quantizer
-    first = torch.arange(ids.shape[1], device=ids.device) % 2 == 0
+    if first is None:
+        first = torch.arange(ids.shape[1], device=ids.device) % 2 == 0
+    first = first if first.dim() == 2 else first[None]
     with torch.autocast(device_type=canvas.device.type, enabled=False):
-        half = F.embedding(ids, quantizer.codebook(level)) * first[None, :, None]
+        half = F.embedding(ids, quantizer.codebook(level)) * first[:, :, None]
         return quantizer.down(level, canvas.float() + quantizer.shape(level, quantizer.up(level, half)))
 
 

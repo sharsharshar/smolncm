@@ -538,6 +538,41 @@ def test_two_step_levels_choose_half_then_the_other_half(tiny_config):
     assert torch.allclose(two.canvases[6], expected, atol=1e-5)
 
 
+def test_two_step_random_trains_on_a_random_half_per_example(tiny_config):
+    from dataclasses import replace
+
+    tok, plain, config = _two_step_setup(tiny_config)
+    config = replace(config, two_step_random=True)
+    batch = make_batch(config, true_regions=[3, 3], canvas_regions=[3, 3], prompt_lens=[2, 2])
+    one = build_teacher_inputs(batch, tok, plain, corrupt=False)
+    two = build_teacher_inputs(batch, tok, config, corrupt=True, generator=torch.Generator().manual_seed(0))
+    first, second = 5, 6  # the last level's two blocks
+    chosen = two.chosen[second]
+    assert chosen.shape == one.labels[4].shape and 0 < chosen.float().mean() < 1
+    assert not torch.equal(chosen[0], chosen[1]), "each example draws its own half"
+    assert (two.labels[first][~chosen] == IGNORE).all() and (two.labels[second][chosen] == IGNORE).all()
+    assert torch.equal(torch.where(chosen, two.labels[first], two.labels[second]), one.labels[4])
+
+
+def test_mean_field_first_half_takes_half_of_each_region_and_splits_lookalikes():
+    from smolncm.generator.generate import mean_field_first
+
+    # One region of 4 positions: 0 and 1 lean the same way (margin 0.6), 2 and 3 lean different
+    # ways (margin 0.5). Confidence alone (no rounds) picks the look-alikes together; the coupling
+    # (at most 1 in logit units, so it only matters for unsure positions) pulls them apart.
+    logits = torch.full((4, 6), -5.0)
+    logits[0, 1] = logits[1, 1] = 1.0
+    logits[0, 0] = logits[1, 0] = 0.4
+    logits[2, 2], logits[2, 3] = 1.0, 0.5
+    logits[3, 4], logits[3, 5] = 1.0, 0.5
+    assert mean_field_first(logits, per_region=4, rounds=0).tolist() == [True, True, False, False]
+    first = mean_field_first(logits, per_region=4, rounds=2)
+    assert first.sum() == 2
+    assert not (first[0] and first[1]), "two positions about to pick the same code are not both chosen first"
+    two_regions = mean_field_first(torch.cat([logits, logits]), per_region=4, rounds=2)
+    assert two_regions[:4].sum() == 2 and two_regions[4:].sum() == 2
+
+
 def test_two_step_generation_adds_one_pass_per_full_resolution_level(tiny_config):
     tok, plain, config = _two_step_setup(tiny_config)
     torch.manual_seed(0)

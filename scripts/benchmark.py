@@ -73,6 +73,8 @@ def main() -> None:
                              "scripts/prepare_region_ar.py data)")
     parser.add_argument("--levels", type=int, default=None,
                         help="NCM: run only the first N levels and decode from there (a shorter schedule, untrained)")
+    parser.add_argument("--two-step-select", choices=("alternate", "mean_field"), default="alternate",
+                        help="NCM two-step levels: choose every other position first, or the Mean-Field half per region")
     parser.add_argument("--soft-decisions", action="store_true",
                         help="NCM: each level adds its codebook mixture to the canvas instead of the picked code")
     parser.add_argument("--soft-temperature", type=float, default=1.0,
@@ -123,7 +125,8 @@ def main() -> None:
     picker = dict(soft_decisions=args.soft_decisions, soft_temperature=args.soft_temperature,
                   frequency_penalty=args.frequency_penalty, frequency_deficit=args.frequency_deficit,
                   adjacency_penalty=tuple(float(v) for v in args.adjacency_penalty.split(",") if v),
-                  frequency_allowance=allowance, by_region=args.by_region, levels=args.levels)
+                  frequency_allowance=allowance, by_region=args.by_region, levels=args.levels,
+                  two_step_select=args.two_step_select)
     for prompt, _ in questions[: args.warmup]:
         if "ncm" in models:
             ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=0, **picker), args.device)

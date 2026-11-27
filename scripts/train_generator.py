@@ -37,6 +37,8 @@ def main() -> None:
     parser.add_argument("--layers", type=int, default=None, help="override depth, for quick local runs only")
     parser.add_argument("--two-step", action="store_true",
                         help="choose full-resolution levels in two passes; with --init-from it is switched on for fine-tuning")
+    parser.add_argument("--two-step-random", action="store_true",
+                        help="with --two-step: train the second pass on a random half per example, not every other position")
     parser.add_argument("--corrective-targets", action="store_true",
                         help="ablation: grade later levels on the code that repairs the corrupted input canvas")
     parser.add_argument("--slot-sticker", action="store_true", help="ablation: learned slot-in-region vector per level")
@@ -65,6 +67,8 @@ def main() -> None:
         overrides["slot_sticker"] = True
     if args.two_step:
         overrides["two_step"] = True
+    if args.two_step_random:
+        overrides["two_step_random"] = True
     if args.corrective_targets:
         overrides["corrective_targets"] = True
     if args.pad_regions:

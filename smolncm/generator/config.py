@@ -47,6 +47,10 @@ class GeneratorConfig:
     # the rest with those picks on the canvas. Positions chosen in one pass cannot see each
     # other, which is where doubled words come from; the second half can see the first.
     two_step: bool = False
+    # Train two-step levels on a random half per example (each position chosen first with
+    # probability 1/2) instead of every other position, so generation may pick the first half by
+    # any rule, e.g. Mean-Field Parallel Decoding (arXiv 2606.15805).
+    two_step_random: bool = False
     # Length fix: on a too-big SFT canvas the spare regions stay, and every level learns to fill
     # them with padding (level 1 with an all-PAD region's code) instead of level 1 trimming them
     # with BLANK. Generation then never trims and the answer ends at the first PAD, so a long
