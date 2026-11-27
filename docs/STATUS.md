@@ -1256,6 +1256,24 @@ ends the answer there. `--pad-stop map` (bad5538) instead picks the one end poin
 all regions' padding probabilities; `pad-map` tests it on this model without retraining.
 Confounds: the mix changed together with padding, and one run.
 
+One end point instead of sampled padding (`pad-map`, Spot L40S, about 25 minutes, about $0.50,
+finished 01:04 Central), same model and questions:
+
+| padded model | ROUGE-L [95%] | vs BLANK model | vs sampled padding | ends early / late | regions exact / within 1 |
+|---|---|---|---|---|---|
+| map, percentile 0.7 | 0.215 [0.209, 0.221] | -0.007 [-0.010, -0.004] | +0.003 | 41% / 38% | 21% / 52% |
+| map, percentile 0.9 | 0.213 [0.207, 0.219] | -0.009 [-0.012, -0.006] | +0.002 | 44% / 36% | 20% / 50% |
+| map, true length | 0.223 [0.217, 0.229] | +0.001 [-0.003, +0.004] | +0.011 | 39% / 0% | 61% / 72% |
+| map, percentile 0.7, 12 levels | 0.214 [0.208, 0.220] | -0.008 [-0.011, -0.006] | +0.002 | 42% / 37% | 21% / 51% |
+
+In words: choosing one end point helps a little (most on right-sized canvases, where exact region
+counts go from 49% to 61% and one-region answers score 0.34), but the padded model still trails the
+BLANK model by 0.007 with its own length guess. Even on a right-sized canvas 39% of answers end
+early, and those ends come from the fine levels writing PAD inside regions level 1 kept as content.
+So the padding hedge is spread over every level, not just level 1. The BLANK model stays the best
+length setup so far; the next length run waits for the large-batch SFT result (`gen-sft-big`),
+since a better-trained model may place the end better under either scheme.
+
 ### Fewer levels, and the AR with large-batch SFT (`eval-a`, finished 00:29 Central 2026-11-27, exit 0)
 
 One Spot L40S, about 1.5 hours, about $1.50; the instance ended itself. Same 1,500 questions.
