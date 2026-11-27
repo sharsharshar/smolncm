@@ -1389,6 +1389,30 @@ Disclosed gaps for this pair: one SFT run each; the NCM costs about 6.9x the AR'
 token at 15 levels (4.4x at 12); the NCM benchmark ran one process, the AR four shards (does not
 change the answers). The 600M pair waits on `gen600-sft-big`.
 
+### The 600M NCM with large-batch SFT (`gen600-sft-big`, finished 07:43 Central 2026-11-27, exit 0)
+
+The 600M-pretrained NCM with the standard recipe (all 1,525 steps), otherwise as `gen-sft-big`. One
+on-demand L40S, about 7 hours, about $13; the instance ended itself. Partner of `ar600-sft-big`.
+
+| | ROUGE-L [95%] | precision | recall | doubled words | by length |
+|---|---|---|---|---|---|
+| NCM 600M, small-batch SFT (eval1500) | 0.219 [0.213, 0.225] | 0.237 | 0.233 | 6.4% | 0.274 / 0.225 / 0.237 / 0.198 |
+| NCM 600M, large-batch SFT | 0.239 [0.232, 0.245] | 0.243 | 0.256 | 6.2% | 0.349 / 0.256 / 0.252 / 0.210 |
+| AR 600M, large-batch SFT | 0.260 [0.252, 0.268] | 0.307 | 0.271 | 2.6% | 0.477 / 0.281 / 0.269 / 0.222 |
+
+Paired: large over small batch for the NCM +0.019 [+0.016, +0.023]; AR minus NCM, both large
+batch, +0.021 [+0.015, +0.027] (was 0.025 with the old recipe). Length: ends early 27% (was 29%),
+late 51% (was 51%), regions exact 22%, within one 56% (was 51%).
+
+In words: the recipe gives the 600M NCM about the same lift as the 1B one (+0.019 against +0.021),
+but at 600M the AR gained just as much, so the gap barely closed and stays clear of zero. Most of
+the 600M AR's edge over the 1B AR sits in the shortest answers (0.477 on one-region references,
+against 0.349 for this NCM and 0.366 for the 1B AR), the bucket where looping decides the score; on
+the other three buckets this pair is 0.025, 0.017 and 0.012 apart. Equal-recipe gaps, AR minus NCM:
+0.021 at 600M tokens, 0.005 at 1B tokens. The NCM closes on the AR with more pretraining in both
+recipes, but with one SFT run per model the 600M AR's strong short answers may be partly luck.
+Length placement again barely changed with the recipe.
+
 ### Region-autoregressive baseline (`gen-region`, finished 22:28 Central 2026-11-26, exit 0)
 
 The 1B-pretrained generator fine-tuned on one-region examples (question plus answer so far as the
