@@ -251,6 +251,20 @@ def test_pad_regions_never_trim_and_count_the_regions_the_answer_uses(tiny_gener
     assert result.regions == max(1, -(-len(result.tokens) // config.region_size)) <= 3
 
 
+def test_generation_can_stop_after_the_first_levels(tiny_generator_config, tokenizer):
+    from dataclasses import replace
+
+    import pytest
+
+    config = tiny_generator_config
+    model = ScriptedModel(config, level0_regions=2, sketches=[[5, 6]])
+    result = generate(model, tokenizer, [3, 4], replace(GREEDY, levels=2))
+    assert result.generator_passes == 1 + 1 + 1  # level 0, level 1, level 2; later levels skipped
+    assert len(result.tokens) <= 2 * config.region_size
+    with pytest.raises(ValueError):
+        generate(model, tokenizer, [3], replace(GREEDY, levels=config.num_levels + 1))
+
+
 def test_more_only_counts_in_the_last_position(tiny_generator_config, tokenizer):
     config = tiny_generator_config
     model = ScriptedModel(config, level0_regions=3, sketches=[[config.more_id, config.more_id, 4]])

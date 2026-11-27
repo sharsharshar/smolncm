@@ -71,6 +71,8 @@ def main() -> None:
     parser.add_argument("--by-region", action="store_true",
                         help="NCM: write one region at a time (region-autoregressive baseline, trained on "
                              "scripts/prepare_region_ar.py data)")
+    parser.add_argument("--levels", type=int, default=None,
+                        help="NCM: run only the first N levels and decode from there (a shorter schedule, untrained)")
     parser.add_argument("--soft-decisions", action="store_true",
                         help="NCM: each level adds its codebook mixture to the canvas instead of the picked code")
     parser.add_argument("--soft-temperature", type=float, default=1.0,
@@ -92,8 +94,12 @@ def main() -> None:
     parser.add_argument("--max-new-tokens", type=int, default=512, help="AR limit; NCM's max is max_regions x region")
     parser.add_argument("--warmup", type=int, default=3, help="untimed answers first (kernels, caches)")
     parser.add_argument("--out", type=Path, default=Path("runs/bench/latest"))
+    parser.add_argument("--shard", default="0/1",
+                        help="i/k: answer only questions whose id is i mod k, so k processes can share one GPU "
+                             "(question ids and seeds stay those of the full run)")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
+    shard, shards = (int(v) for v in args.shard.split("/"))
 
     from transformers import LlamaForCausalLM
 
@@ -117,7 +123,7 @@ def main() -> None:
     picker = dict(soft_decisions=args.soft_decisions, soft_temperature=args.soft_temperature,
                   frequency_penalty=args.frequency_penalty, frequency_deficit=args.frequency_deficit,
                   adjacency_penalty=tuple(float(v) for v in args.adjacency_penalty.split(",") if v),
-                  frequency_allowance=allowance, by_region=args.by_region)
+                  frequency_allowance=allowance, by_region=args.by_region, levels=args.levels)
     for prompt, _ in questions[: args.warmup]:
         if "ncm" in models:
             ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=0, **picker), args.device)
@@ -128,6 +134,8 @@ def main() -> None:
     answers = []
     with (args.out / "answers.jsonl").open("w") as rows:
         for qid, (prompt, reference) in enumerate(questions):
+            if qid % shards != shard:
+                continue
             ref_text = text.decode(reference)
             settings = GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=qid, **picker)
             if args.oracle_length:
@@ -146,9 +154,10 @@ def main() -> None:
             for a in pair:
                 rows.write(json.dumps({**asdict(a), "question": text.decode(prompt), "reference": ref_text}) + "\n")
             answers += pair
-            if (qid + 1) % 25 == 0 or qid + 1 == len(questions):
+            done = len({a.question_id for a in answers})
+            if done % 25 == 0 or qid + shards >= len(questions):
                 s = summarize(answers, region)
-                print(f"{qid + 1}/{len(questions)}  " + "  ".join(
+                print(f"{done}/{len(range(shard, len(questions), shards))}  " + "  ".join(
                     f"{m} ROUGE-L {v['rouge_l']:.3f} s/answer {v['mean_seconds']:.2f}" for m, v in s.items()), flush=True)
 
     summary = {"settings": {k: str(v) for k, v in vars(args).items()}, "device": torch.cuda.get_device_name()

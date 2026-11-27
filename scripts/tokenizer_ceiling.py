@@ -28,6 +28,7 @@ def main() -> None:
     parser.add_argument("--data", type=Path, default=Path("data/generator/sft/val"))
     parser.add_argument("--n", type=int, default=1500)
     parser.add_argument("--seed", type=int, default=0, help="same seed as scripts/benchmark.py picks the same questions")
+    parser.add_argument("--levels", type=int, default=None, help="decode from the first N levels only (nested dropout)")
     parser.add_argument("--out", type=Path, default=Path("runs/tok-ceiling"))
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
@@ -49,7 +50,7 @@ def main() -> None:
         regions = min(config.max_regions, regions_needed(len(answer), region))
         row = (answer + [pad] * (regions * region))[: regions * region]
         tokens = torch.tensor([row], device=args.device)
-        rebuilt = tokenizer.decode(tokenizer.encode(tokens)).argmax(dim=-1)
+        rebuilt = tokenizer.decode(list(tokenizer.encode(tokens))[: args.levels]).argmax(dim=-1)
         real = tokens[0, : len(answer)]
         hit = rebuilt[0, : len(answer)] == real
         position = torch.arange(len(answer), device=args.device) % region

@@ -43,6 +43,10 @@ class GenerationSettings:
     # Region-autoregressive baseline: write one region at a time, each a one-region canvas with the
     # question plus the text so far as its prompt, until a region holds a PAD.
     by_region: bool = False
+    # Run only the first `levels` levels and decode from that canvas (None: all). The tokenizer was
+    # trained with nested dropout, so its decoder reads a truncated canvas; this measures what a
+    # shorter schedule would cost without retraining anything.
+    levels: int | None = None
 
 
 @dataclass(frozen=True)
@@ -122,6 +126,9 @@ def _generate_one(
         raise ValueError("soft_temperature must be finite and greater than zero")
     if len(settings.adjacency_penalty) > 3:
         raise ValueError("adjacency_penalty is (strength, window, decay)")
+    levels = config.num_levels if settings.levels is None else settings.levels
+    if not 1 <= levels <= config.num_levels:
+        raise ValueError(f"levels must be 1..{config.num_levels}, got {levels}")
     device = tokenizer.embedding.weight.device
     rng = torch.Generator(device=device).manual_seed(settings.seed) if settings.seed is not None else None
     prompt = torch.tensor([list(prompt_ids)], dtype=torch.long, device=device)
@@ -153,7 +160,7 @@ def _generate_one(
     # Soft decisions carry each level's code mixture; None keeps today's hard path untouched.
     codes = [soft_codes(level1_logits[:kept], quantizer.codebook(0), settings.soft_temperature)[None]] if settings.soft_decisions else None
 
-    for level in range(1, config.num_levels):
+    for level in range(1, levels):
         so_far = quantizer.canvas_from_ids(ids) if codes is None else quantizer.canvas_from_codes(codes)
         logits = run.level(level, quantizer.down(level, so_far))
         picked = _pick(logits, settings.temperatures[level], rng)
