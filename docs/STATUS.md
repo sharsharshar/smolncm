@@ -1486,6 +1486,28 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
+### Second SFT seed for the 600M AR (`ar600-sft-seed1`, finished 14:00 Central 2026-11-27, exit 0)
+
+`ar600-sft-big` with `--seed 1` (data order only), same 1,500 questions. One Spot A10G, about 4.6
+hours, about $4; the instance ended itself. Eval loss 1.378 (seed 0: 1.380).
+
+| | ROUGE-L [95%] | precision | recall | hits 512 limit | by length |
+|---|---|---|---|---|---|
+| AR 600M large-batch, seed 0 | 0.260 [0.252, 0.268] | 0.307 | 0.271 | 20% | 0.477 / 0.281 / 0.269 / 0.222 |
+| AR 600M large-batch, seed 1 | 0.268 [0.259, 0.276] | 0.322 | 0.279 | 17% | 0.514 / 0.283 / 0.283 / 0.226 |
+
+Paired: seed 1 minus seed 0 +0.008 [+0.002, +0.014]; seed 1 minus the 600M NCM (large batch)
++0.029 [+0.023, +0.035].
+
+In words: the 600M AR's strength on short answers was not luck; the second seed is even better on
+them (0.514 on one-region references) and a little better overall. Its lead over the 1B AR holds
+across seeds, so with this recipe the 600M-pretrained AR is simply the better question answerer
+here, despite the same eval loss as before. The more useful number is the spread: two SFT seeds of
+the same model differ by 0.008 ROUGE-L, more than the 0.005 gap between the 1B NCM and AR. So the
+1B tie can only be called once the 1B seeds (`gen-sft-seed1`, `ar-sft-seed1`) are in, and the
+paper should report the mean over seeds with the seed spread next to it. Mean of the two 600M AR
+seeds: 0.264, against 0.239 for the 600M NCM (its second seed is running).
+
 ### Judge and BERTScore on the large-batch models (`judge-big`, finished 10:54 Central 2026-11-27, exit 0)
 
 Same judge and settings as `judge1500` (Qwen2.5-7B-Instruct, both orders, reference shown;
