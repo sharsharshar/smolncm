@@ -1510,7 +1510,7 @@ Length placement again barely changed with the recipe.
 ### End detector (`end-det`, finished 10:49 Central 2026-11-28, exit 0)
 
 The owner's pick for length (2026-11-28, over a second trim level or an end token): a small head
-(Linear 1024 to 256, GELU, Linear to 1, plus a per-region bias) reads the generator's last pass,
+(Linear 576 to 256, GELU, Linear to 1, plus a per-region bias) reads the generator's last pass,
 averaged per region, and picks the region the answer ends in; later regions are cut. It was trained
 on the 1B large-batch NCM's own answers to 20,000 SFT training questions, generated as the benchmark
 does (12 levels, level 0 at 0.7), with the reference's region count as the label, capped at the
