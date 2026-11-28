@@ -768,3 +768,53 @@ def test_frequency_penalty_cuts_repeats_in_generated_answers(tiny_config):
     a = generate(model, tok, [3, 4, 5], plain)
     b = generate(model, tok, [3, 4, 5], replace(plain, frequency_penalty=50.0))
     assert repeats(a.tokens) > 0 and repeats(b.tokens) < repeats(a.tokens)
+
+
+def test_end_features_hold_one_row_per_kept_region(tiny_generator_config, tokenizer):
+    from dataclasses import replace
+
+    torch.manual_seed(0)
+    model = NCMGenerator(tiny_generator_config).eval()
+    settings = GenerationSettings(seed=0, max_more=0, regions_override=3, keep_end_features=True)
+    result = generate(model, tokenizer, [3, 4, 5], settings)
+    kept = result.end_features.shape[0]
+    assert result.end_features.shape[1] == tiny_generator_config.dim
+    assert result.regions <= kept <= 3, "features cover the regions BLANK kept; padding may end the text sooner"
+    assert generate(model, tokenizer, [3, 4, 5], replace(settings, keep_end_features=False)).end_features is None
+
+
+def test_end_detector_cuts_the_answer_after_the_region_it_picks(tiny_generator_config, tokenizer):
+    from smolncm.generator.end_detector import EndDetector
+
+    torch.manual_seed(0)
+    model = NCMGenerator(tiny_generator_config).eval()
+    detector = EndDetector(tiny_generator_config.dim)
+    with torch.no_grad():
+        for p in detector.parameters():
+            p.zero_()
+        detector.out.bias.fill_(0.0)
+    detector.region_bias.data = torch.tensor([0.0, 5.0, 0.0, 0.0])  # always the second region
+    settings = GenerationSettings(seed=0, max_more=0, regions_override=3)
+    plain = generate(model, tokenizer, [3, 4, 5], settings)
+    from dataclasses import replace
+
+    cut = generate(model, tokenizer, [3, 4, 5], replace(settings, end_detector=detector))
+    assert cut.tokens == plain.tokens[: 2 * tiny_generator_config.region_size]
+    assert cut.regions == min(plain.regions, 2) and cut.generator_passes == plain.generator_passes
+
+
+def test_end_detector_learns_where_answers_end():
+    from smolncm.generator.end_detector import end_accuracy, train_end_detector
+
+    gen = torch.Generator().manual_seed(0)
+    marker = torch.randn(16, generator=gen)
+    features, targets = [], []
+    for i in range(400):
+        regions = 2 + i % 5
+        f = torch.randn(regions, 16, generator=gen)
+        end = i % regions
+        f[end] += 3 * marker  # the region the answer ends in looks different
+        features.append(f)
+        targets.append(end)
+    detector = train_end_detector(features[:300], targets[:300], dim=16, steps=300, seed=0)
+    assert end_accuracy(detector, features[300:], targets[300:]) > 0.9

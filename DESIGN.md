@@ -99,6 +99,7 @@ generator:
 - training canvas mix (exact / too big / too small): **60 / 25 / 15** / others. too big beats too small because level 0 leans long, so that's what level 1 mostly sees ("more will just be used as a crutch rather than a neat mechanism" if too-small is too common) / 40 / 45 / 15 reaching 8 too big / level 0's measured size errors on held-out answers, blended half and half with 60 / 25 / 15 ("i don't want to overfit")
 - on-policy length stage: off / on
 - spare regions on a too-big canvas: **BLANK trims them at level 1** / every level pads them and nothing gets trimmed (with a 40 / 45 / 15 mix reaching 8 regions too big)
+- end detector: **off** / a small head reads the finished canvas and picks the region the answer ends in, later regions get cut (trained on the model's own answers, generator frozen, only cuts)
 - region-autoregressive ncm as a baseline: one region at a time, the text so far in the prompt, no level 0 / BLANK / MORE
 - sft batch: 2,048 tokens per step / **131,072 by gradient accumulation** (the 10b ar's sft recipe; "make 131k token batches the standard")
 - sft seed (600m ar): **0** / 1, to see whether its lead on short answers is luck

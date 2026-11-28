@@ -28,6 +28,7 @@ class LevelBlock:
 class GeneratorOutput:
     level0_logits: Tensor | None  # (B, max_regions): class r means r + 1 regions
     level_logits: tuple[Tensor, ...]  # one (B, n, options) per block, in the order given
+    hidden: tuple[Tensor, ...] = ()  # one (B, n, dim) per block: the normed states the heads read
 
 
 @dataclass(frozen=True)
@@ -148,10 +149,9 @@ class NCMGenerator(nn.Module):
     def _heads(self, x: Tensor, layout: Layout, blocks, with_level0: bool, offset: int) -> GeneratorOutput:
         x = self.norm(x)
         level0 = self.level0_head(x[:, layout.level0.start - offset]) if with_level0 else None
-        logits = tuple(
-            self.level_heads[b.level](x[:, s.start - offset : s.stop - offset]) for b, s in zip(blocks, layout.blocks)
-        )
-        return GeneratorOutput(level0_logits=level0, level_logits=logits)
+        hidden = tuple(x[:, s.start - offset : s.stop - offset] for s in layout.blocks)
+        logits = tuple(self.level_heads[b.level](h) for b, h in zip(blocks, hidden))
+        return GeneratorOutput(level0_logits=level0, level_logits=logits, hidden=hidden)
 
     def _init(self, module: nn.Module) -> None:
         if isinstance(module, (nn.Linear, nn.Embedding)):

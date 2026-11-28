@@ -57,6 +57,10 @@ class GenerationSettings:
     # best fits every region's padding probability, then content regions never pick the PAD code.
     pad_stop: str = "sample"
     mean_field_rounds: int = 2  # the paper's default R
+    # End detector (smolncm/generator/end_detector.py): reads the last pass and cuts the answer
+    # after the region it picks. keep_end_features returns what it reads, to train one.
+    end_detector: object | None = None
+    keep_end_features: bool = False
 
 
 @dataclass(frozen=True)
@@ -66,6 +70,7 @@ class Generation:
     regions: int  # regions left after MORE and BLANK (pad_regions: regions the answer's text fills)
     more_fired: int
     generator_passes: int
+    end_features: Tensor | None = None  # (kept regions, dim): the last pass averaged per region
 
 
 @torch.no_grad()
@@ -200,10 +205,20 @@ def _generate_one(
                                   settings.adjacency_penalty, settings.frequency_allowance, config.pad_id).tolist()
     else:
         tokens = word_logits.argmax(dim=-1)[0].tolist()
+    features = None
+    if settings.end_detector is not None or settings.keep_end_features:
+        from smolncm.generator.end_detector import region_means
+
+        features = region_means(run.last_hidden, config.schedule[run.last_level])
+    if settings.end_detector is not None:
+        # Cut after the region the detector picks; a pick past the kept regions cuts nothing.
+        keep = settings.end_detector.pick(features) + 1
+        tokens, regions = tokens[: keep * config.region_size], min(regions, keep)
     end = tokens.index(config.pad_id) if config.pad_id in tokens else len(tokens)
     if config.pad_regions:
         regions = max(1, -(-end // config.region_size))  # the canvas is never trimmed; count what holds text
-    return Generation(tokens[:end], asked, regions, more_fired, passes)
+    return Generation(tokens[:end], asked, regions, more_fired, passes,
+                      end_features=features if settings.keep_end_features else None)
 
 
 def default_temperatures(levels: int) -> tuple[float, ...]:
@@ -239,7 +254,10 @@ class _Runner:
 
     def level(self, level: int, canvas: Tensor, chosen: Tensor | None = None) -> Tensor:
         valid = torch.ones(canvas.shape[:2], dtype=torch.bool, device=canvas.device)
-        logits = self([LevelBlock(level, canvas, valid, chosen)], with_level0=False).level_logits[0][0]
+        out = self([LevelBlock(level, canvas, valid, chosen)], with_level0=False)
+        logits = out.level_logits[0][0]
+        # The end detector reads the last pass of the answer; keep it (with its level) until replaced.
+        self.last_hidden, self.last_level = (out.hidden[0][0] if out.hidden else None), level
         if self.blank is None:
             return logits
         return guided(logits, self.blank.level(level, canvas, chosen), self.guidance)

@@ -73,6 +73,8 @@ def main() -> None:
                              "scripts/prepare_region_ar.py data)")
     parser.add_argument("--levels", type=int, default=None,
                         help="NCM: run only the first N levels and decode from there (a shorter schedule, untrained)")
+    parser.add_argument("--end-detector", type=Path, default=None,
+                        help="NCM: cut each answer after the region this end detector picks (scripts/end_detector.py)")
     parser.add_argument("--pad-stop", choices=("sample", "map"), default="sample",
                         help="NCM pad_regions models: each region decides padding alone, or one most likely end point")
     parser.add_argument("--two-step-select", choices=("alternate", "mean_field"), default="alternate",
@@ -132,6 +134,10 @@ def main() -> None:
                   adjacency_penalty=tuple(float(v) for v in args.adjacency_penalty.split(",") if v),
                   frequency_allowance=allowance, by_region=args.by_region, levels=args.levels,
                   two_step_select=args.two_step_select, pad_stop=args.pad_stop)
+    if args.end_detector is not None:
+        from smolncm.generator.end_detector import load_end_detector
+
+        picker["end_detector"] = load_end_detector(args.end_detector, args.device)
     for prompt, _ in questions[: args.warmup]:
         if "ncm" in models:
             ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=0, **picker), args.device)
