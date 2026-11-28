@@ -3,12 +3,12 @@
 ## Where things stand (2026-11-27)
 
 At equal pretraining text and the same SFT recipe, NCM trails the AR on ROUGE-L by 0.013
-[0.007, 0.019] at 1B tokens (means over two SFT seeds each) and about 0.025 at 600M (AR seed
-mean; NCM second seed pending), and an LLM judge prefers the AR about two to one at both sizes.
-The AR's SFT seeds differ by up to 0.014 and the 1B NCM's by 0.002, so single-seed gaps under
-about 0.015 are not to be trusted. NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
+[0.007, 0.019] at 1B tokens and 0.025 [0.020, 0.030] at 600M (means over two SFT seeds each),
+and an LLM judge prefers the AR about two to one at both sizes. The AR's SFT seeds differ by up
+to 0.014 and the NCM's by at most 0.002, so single-seed gaps under about 0.015 are not to be
+trusted. NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
 open fault is where answers end, and neither a wider nor a fitted training mix fixes it.
-Running: a 12-level retrain and the 600M NCM's second SFT seed. Every result below
+Running: a 12-level retrain. Every result below
 is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
 
 ### Results table for the paper
@@ -24,8 +24,10 @@ at percentile 0.7. AR: SmolLM2-135M shape, greedy, no loop guard. "Small" SFT is
 | NCM | 1B | small | 0.222 [0.216, 0.228] | | | 0.05 | 6.2% | 0% | eval1500 |
 | AR | 1B | small | 0.237 [0.229, 0.244] | 0.015 [0.010, 0.019] | 0.36 [0.34, 0.37] | 0.09 | 2.9% | 22% | eval1500, judge1500 |
 | NCM | 600M | large | 0.239 [0.232, 0.245] | | | 0.09 | 6.2% | 0% | gen600-sft-big |
-| AR | 600M | large | 0.260 [0.252, 0.268] | 0.021 [0.015, 0.027] | 0.31 [0.30, 0.33] | 0.16 | 2.6% | 20% | ar600-sft-big, judge-big |
-| AR, SFT seed 1 | 600M | large | 0.268 [0.259, 0.276] | 0.029 [0.023, 0.035] | | | 2.1% | 17% | ar600-sft-seed1 |
+| AR | 600M | large | 0.260 [0.252, 0.268] | 0.021 [0.015, 0.027]; vs NCM seed 1 0.021 [0.015, 0.027] | 0.31 [0.30, 0.33] | 0.16 | 2.6% | 20% | ar600-sft-big, judge-big |
+| NCM, SFT seed 1 | 600M | large | 0.239 [0.233, 0.245] | | | | 6.2% | 0% | gen600-sft-seed1 |
+| AR, SFT seed 1 | 600M | large | 0.268 [0.259, 0.276] | 0.029 [0.023, 0.035]; vs NCM seed 1 0.029 [0.023, 0.035] | | | 2.1% | 17% | ar600-sft-seed1 |
+| mean of 2 seeds each | 600M | large | NCM 0.239, AR 0.264 | 0.025 [0.020, 0.030] | | | | | gen600-sft-seed1 |
 | NCM | 1B | large | 0.243 [0.237, 0.250] | | | 0.11 | 5.6% | 0% | gen-sft-big |
 | NCM, SFT seed 1 | 1B | large | 0.242 [0.235, 0.248] | | | | 5.6% | 0% | gen-sft-seed1 |
 | AR | 1B | large | 0.248 [0.240, 0.256] | 0.005 [-0.003, +0.013]; vs NCM seed 1 0.007 [-0.001, +0.014] | 0.33 [0.31, 0.34] | 0.14 | 3.1% | 18% | ar-sft-big (eval-a), judge-big |
@@ -61,8 +63,8 @@ Compute per answer token: NCM 6.9x the AR's FLOPs at 15 levels, 4.4x at 12. Toke
 the 15-level tokenizer rebuilds 99.93% of answer tokens (ROUGE-L 0.998 against the original);
 decoded from 12 levels, 99.45% (0.990).
 
-Disclosed gaps, to print next to the table: two SFT seeds for the 1B NCM and both ARs, one so far
-for the 600M NCM (second running); pretraining was run once per model;
+Disclosed gaps, to print next to the table: two SFT seeds per large-batch model, small-batch
+models one; pretraining was run once per model;
 NCM has 170.1M parameters to the AR's 135M; NCM also needs its tokenizer (93.6M parameters, 602M
 tokens of training, not counted against the AR), which stopped at 18,360 of 30,000 steps; both
 models saw the same pretraining text and SFT data; the AR's ceiling model had about 10B tokens and
@@ -1501,6 +1503,29 @@ Length placement again barely changed with the recipe.
   Spot A10G, about 5 hours, about $4.50, launched 09:23 Central.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
+
+### Second SFT seed for the 600M NCM (`gen600-sft-seed1`, finished 19:39 Central 2026-11-27, exit 0)
+
+`gen600-sft-big` again with `--seed 1`, all 1,525 steps, then the 1,500 questions at 15 and 12
+levels. One on-demand L40S (g6e.2xlarge), about 7.1 hours, about $16; the instance ended itself.
+
+| 600M NCM, large-batch SFT | ROUGE-L [95%] | change vs seed 0 [95%] | 1-region | level 0 exact / within 1 | MORE fired | length vs reference |
+|---|---|---|---|---|---|---|
+| seed 0 (`gen600-sft-big`) | 0.239 [0.232, 0.245] | | 0.349 | 22% / 56% | 9% | 1.07x |
+| seed 1 | 0.239 [0.233, 0.245] | +0.000 [-0.002, +0.003] | 0.322 | 21% / 55% | 12% | 1.09x |
+| seed 1, 12 levels | 0.238 [0.232, 0.245] | -0.001 [-0.001, -0.000] vs 15 | 0.321 | 21% / 55% | 12% | 1.09x |
+
+Against the AR seeds, paired: seed 0 AR leads by 0.021 [0.015, 0.027], seed 1 AR by 0.029
+[0.023, 0.035]. On the mean of both seeds per model, per question, the AR leads by 0.025 [0.020,
+0.030] (NCM 0.239, AR 0.264).
+
+In words: the two 600M NCM seeds score the same to three places, which confirms that the NCM's
+SFT is steady and the seed noise sits on the AR side. The 600M gap is about twice the 1B gap
+(0.025 against 0.013): with more pretraining text the NCM closes on the AR (it gains 0.004 from
+600M to 1B tokens, the AR loses 0.009 on the seed means), though two sizes are a thin trend and
+the AR's drop is within its seed spread. As on the 1B seed, level 0 is a little less exact and
+MORE fires a little more often than on seed 0, which reads as noise in where SFT leaves the
+length guess. Not judged yet.
 
 ### Second SFT seed for the 1B NCM (`gen-sft-seed1`, finished 18:48 Central 2026-11-27, exit 0)
 
