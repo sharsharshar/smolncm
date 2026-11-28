@@ -10,7 +10,8 @@ to 0.014 and the NCM's by at most 0.002, so single-seed gaps under about 0.015 a
 trusted. NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
 open fault is where answers end, and neither a wider nor a fitted training mix fixes it, nor an
 end detector reading the finished canvas (that canvas carries no readable sign of the end).
-Running: a 12-level retrain and a third data size (2B tokens, both models). Every result below
+Running: a 12-level retrain, a second trim at level 4, and a third data size (2B tokens, both
+models). Every result below
 is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
 
 ### Results table for the paper
@@ -1507,6 +1508,25 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
+### Second trim at level 4 (`gen-trim4`, launched 12:40 Central 2026-11-28)
+
+Owner, 2026-11-28: "Add a second trim decision at a later level ... the whole goal of this is to
+do adaptive length, so this should work"; level 4, and for what the spare regions hold in SFT,
+"mix 1 and 2" (f70e826). Level 4 (4 positions per region) gets its own BLANK, fired at a region's
+first position, cutting that region and every later one; level 1 keeps its BLANK. On a too-big SFT
+canvas the spare regions now reach level 4 instead of vanishing after level 1. What they hold
+there, for levels 1-3: on half the rows another answer's codes (the next row in the batch, read
+from its start), on the other half the model's own sketch of those regions, sampled as generation
+samples them (1.0 / 0.8 / 0.5) on top of the true codes elsewhere. They are graded only at level 4,
+where each spare region's first position learns BLANK. Assumptions of mine: the 50 / 50 split, the
+donor rule, and that levels 2-3 are not graded on the filler.
+
+The run is `gen-sft-big`'s SFT exactly (same 1B pretrained model, recipe and seed 0) plus the trim,
+so `eval-12`'s p70 run is the paired baseline; then the 1,500 questions at 12 levels with the cut
+on and off (same model, level 1's trim only). On-demand L40S, 14-hour cap, about 8 hours and
+$15-17 expected. Local checks: the unit suite (130 passed), and on the real pretrained model the
+level-4 head gains its BLANK row with the old rows kept, both fills run, and it generates.
+
 ### End detector (`end-det`, finished 10:49 Central 2026-11-28, exit 0)
 
 The owner's pick for length (2026-11-28, over a second trim level or an end token): a small head
@@ -2079,15 +2099,12 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
    rate for 8 GPUs come from the node run's recipe (`scripts/runbook.py`).
 4. Answer length, still NCM's main fault: neither a wider nor a fitted training mix helps
    (`gen-mix`, `gen-mix-l0`), and an end detector on the finished canvas loses 0.004 (`end-det`):
-   the canvas carries no readable sign of the end. The remaining ideas write the end into what the
-   model produces (an end token in the text, or a trim decision at a later level); which, if any,
-   is the owner's call (below). The most any length fix can gain is +0.013 (true length, 12 levels).
+   the canvas carries no readable sign of the end. The owner picked a second trim at level 4,
+   trained to cut spare regions that hold real-looking text (`gen-trim4`, running, due about 9 pm
+   Central 2026-11-28). The most any length fix can gain is +0.013 (true length, 12 levels).
 
 ## Decisions waiting on the owner (2026-11-28)
 
-- Length after the end detector lost (`end-det`): an end token in the answer text (the tokenizer
-  and both models retrain), a second trim decision at a later level (generator retrains), or leave
-  length as a disclosed fault, worth at most +0.013.
 - Whether the 12-level model becomes the standard once `gen-12lv` is scored, and if so whether the
   600M and 2B points are redone at 12 levels for the paper (the 15-level series is what runs now).
 - The P Spot quota is 8 vCPUs; a request for 96 would allow a Spot p4d (about $15/h against about
