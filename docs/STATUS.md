@@ -4,13 +4,12 @@
 
 At equal pretraining text and the same SFT recipe, NCM trails the AR on ROUGE-L by 0.013
 [0.007, 0.019] at 1B tokens and 0.025 [0.020, 0.030] at 600M (means over two SFT seeds each),
-and an LLM judge prefers the AR a little over two to one at both sizes (NCM preferred 0.32 at
-1B and 0.30 at 600M, averaged over seed-matched pairs). The AR's SFT seeds differ by up
+and an LLM judge prefers the AR a little over two to one at both sizes (NCM preferred 0.31 at
+1B and 0.30 at 600M, averaged over all four seed pairings). The AR's SFT seeds differ by up
 to 0.014 and the NCM's by at most 0.002, so single-seed gaps under about 0.015 are not to be
 trusted. NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
 open fault is where answers end, and neither a wider nor a fitted training mix fixes it.
-Running: a 12-level retrain, a third data size (2B tokens, both models) and the judge on the
-cross-seed pairs. Every result below
+Running: a 12-level retrain and a third data size (2B tokens, both models). Every result below
 is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
 
 ### Results table for the paper
@@ -29,12 +28,12 @@ at percentile 0.7. AR: SmolLM2-135M shape, greedy, no loop guard. "Small" SFT is
 | AR | 600M | large | 0.260 [0.252, 0.268] | 0.021 [0.015, 0.027]; vs NCM seed 1 0.021 [0.015, 0.027] | 0.31 [0.30, 0.33] | 0.16 | 2.6% | 20% | ar600-sft-big, judge-big |
 | NCM, SFT seed 1 | 600M | large | 0.239 [0.233, 0.245] | | | | 6.2% | 0% | gen600-sft-seed1 |
 | AR, SFT seed 1 | 600M | large | 0.268 [0.259, 0.276] | 0.029 [0.023, 0.035]; vs NCM seed 1 0.029 [0.023, 0.035] | 0.29 [0.27, 0.30] vs NCM seed 1 | NCM 0.09, AR 0.18 | 2.1% | 17% | ar600-sft-seed1, judge-seed1 |
-| mean of 2 seeds each | 600M | large | NCM 0.239, AR 0.264 | 0.025 [0.020, 0.030] | 0.30 (seed-matched pairs) | | | | gen600-sft-seed1, judge-seed1 |
+| mean of 2 seeds each | 600M | large | NCM 0.239, AR 0.264 | 0.025 [0.020, 0.030] | 0.30 (all four seed pairings) | | | | gen600-sft-seed1, judge-seed1, judge-cross |
 | NCM | 1B | large | 0.243 [0.237, 0.250] | | | 0.11 | 5.6% | 0% | gen-sft-big |
 | NCM, SFT seed 1 | 1B | large | 0.242 [0.235, 0.248] | | | | 5.6% | 0% | gen-sft-seed1 |
 | AR | 1B | large | 0.248 [0.240, 0.256] | 0.005 [-0.003, +0.013]; vs NCM seed 1 0.007 [-0.001, +0.014] | 0.33 [0.31, 0.34] | 0.14 | 3.1% | 18% | ar-sft-big (eval-a), judge-big |
 | AR, SFT seed 1 | 1B | large | 0.262 [0.254, 0.270] | 0.019 [0.013, 0.025]; vs NCM seed 1 0.020 [0.014, 0.026] | 0.31 [0.29, 0.32] vs NCM seed 1 | NCM 0.11, AR 0.16 | 3.0% | 20% | ar-sft-seed1, judge-seed1 |
-| mean of 2 seeds each | 1B | large | NCM 0.242, AR 0.255 | 0.013 [0.007, 0.019] | 0.32 (seed-matched pairs) | | | | gen-sft-seed1, judge-seed1 |
+| mean of 2 seeds each | 1B | large | NCM 0.242, AR 0.255 | 0.013 [0.007, 0.019] | 0.31 (all four seed pairings) | | | | gen-sft-seed1, judge-seed1, judge-cross |
 | AR (ceiling) | ~10B | node recipe | 0.285 [0.277, 0.293] | 0.063 [0.057, 0.070] vs NCM 1B small | 0.21 [0.19, 0.22] vs NCM 1B small | 0.24 | 1.4% | 12% | eval1500, judge1500 |
 
 Ablations, change in ROUGE-L against the model named, paired on the same questions:
@@ -1505,6 +1504,29 @@ Length placement again barely changed with the recipe.
   Spot A10G, about 5 hours, about $4.50, launched 09:23 Central.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
+
+### Judge on the cross-seed pairs (`judge-cross`, finished 00:49 Central 2026-11-28, exit 0)
+
+Same judge and settings as `judge-seed1`, on the two pairings it left out at each size: NCM seed
+0 against AR seed 1 and NCM seed 1 against AR seed 0. No on-demand L40S was free, so one
+on-demand A10G, about 1.2 hours, about $1.30; the instance ended itself.
+
+| pairing (large-batch SFT) | NCM preferred [95%] | NCM wins | AR wins | split | BERTScore NCM | BERTScore AR |
+|---|---|---|---|---|---|---|
+| NCM 1B seed 0 vs AR 1B seed 1 | 0.31 [0.29, 0.32] | 10% | 50% | 40% | 0.11 | 0.16 |
+| NCM 1B seed 1 vs AR 1B seed 0 | 0.32 [0.30, 0.33] | 11% | 48% | 41% | 0.11 | 0.14 |
+| NCM 600M seed 0 vs AR 600M seed 1 | 0.29 [0.27, 0.30] | 9% | 52% | 39% | 0.09 | 0.18 |
+| NCM 600M seed 1 vs AR 600M seed 0 | 0.32 [0.30, 0.33] | 10% | 48% | 42% | 0.09 | 0.16 |
+
+All four pairings per size, NCM preferred: 1B 0.33 / 0.31 / 0.31 / 0.32, mean 0.31; 600M 0.31 /
+0.29 / 0.29 / 0.32, mean 0.30.
+
+In words: which AR seed is in the pair decides most of the spread, and which NCM seed hardly
+matters. Against AR seed 1 the NCM is preferred 0.29-0.31, against AR seed 0 0.31-0.33, whatever
+the NCM seed, the same pattern as ROUGE-L (the NCM's seeds agree, the AR's do not). The judge's
+verdict is steady across all eight pairings: the AR's answer is preferred a little over two to
+one at both sizes, and the 600M gap is not visibly wider than the 1B one to the judge, unlike on
+ROUGE-L (0.025 against 0.013). First-position lean 0.17-0.21, inside the earlier range.
 
 ### Judge on the second seeds (`judge-seed1`, finished 20:25 Central 2026-11-27, exit 0)
 
