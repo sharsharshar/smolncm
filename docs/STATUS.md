@@ -4,7 +4,8 @@
 
 At equal pretraining text and the same SFT recipe, NCM trails the AR on ROUGE-L by 0.013
 [0.007, 0.019] at 1B tokens and 0.025 [0.020, 0.030] at 600M (means over two SFT seeds each),
-and an LLM judge prefers the AR about two to one at both sizes. The AR's SFT seeds differ by up
+and an LLM judge prefers the AR a little over two to one at both sizes (NCM preferred 0.32 at
+1B and 0.30 at 600M, averaged over seed-matched pairs). The AR's SFT seeds differ by up
 to 0.014 and the NCM's by at most 0.002, so single-seed gaps under about 0.015 are not to be
 trusted. NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
 open fault is where answers end, and neither a wider nor a fitted training mix fixes it.
@@ -26,13 +27,13 @@ at percentile 0.7. AR: SmolLM2-135M shape, greedy, no loop guard. "Small" SFT is
 | NCM | 600M | large | 0.239 [0.232, 0.245] | | | 0.09 | 6.2% | 0% | gen600-sft-big |
 | AR | 600M | large | 0.260 [0.252, 0.268] | 0.021 [0.015, 0.027]; vs NCM seed 1 0.021 [0.015, 0.027] | 0.31 [0.30, 0.33] | 0.16 | 2.6% | 20% | ar600-sft-big, judge-big |
 | NCM, SFT seed 1 | 600M | large | 0.239 [0.233, 0.245] | | | | 6.2% | 0% | gen600-sft-seed1 |
-| AR, SFT seed 1 | 600M | large | 0.268 [0.259, 0.276] | 0.029 [0.023, 0.035]; vs NCM seed 1 0.029 [0.023, 0.035] | | | 2.1% | 17% | ar600-sft-seed1 |
-| mean of 2 seeds each | 600M | large | NCM 0.239, AR 0.264 | 0.025 [0.020, 0.030] | | | | | gen600-sft-seed1 |
+| AR, SFT seed 1 | 600M | large | 0.268 [0.259, 0.276] | 0.029 [0.023, 0.035]; vs NCM seed 1 0.029 [0.023, 0.035] | 0.29 [0.27, 0.30] vs NCM seed 1 | NCM 0.09, AR 0.18 | 2.1% | 17% | ar600-sft-seed1, judge-seed1 |
+| mean of 2 seeds each | 600M | large | NCM 0.239, AR 0.264 | 0.025 [0.020, 0.030] | 0.30 (seed-matched pairs) | | | | gen600-sft-seed1, judge-seed1 |
 | NCM | 1B | large | 0.243 [0.237, 0.250] | | | 0.11 | 5.6% | 0% | gen-sft-big |
 | NCM, SFT seed 1 | 1B | large | 0.242 [0.235, 0.248] | | | | 5.6% | 0% | gen-sft-seed1 |
 | AR | 1B | large | 0.248 [0.240, 0.256] | 0.005 [-0.003, +0.013]; vs NCM seed 1 0.007 [-0.001, +0.014] | 0.33 [0.31, 0.34] | 0.14 | 3.1% | 18% | ar-sft-big (eval-a), judge-big |
-| AR, SFT seed 1 | 1B | large | 0.262 [0.254, 0.270] | 0.019 [0.013, 0.025]; vs NCM seed 1 0.020 [0.014, 0.026] | | | 3.0% | 20% | ar-sft-seed1 |
-| mean of 2 seeds each | 1B | large | NCM 0.242, AR 0.255 | 0.013 [0.007, 0.019] | | | | | gen-sft-seed1 |
+| AR, SFT seed 1 | 1B | large | 0.262 [0.254, 0.270] | 0.019 [0.013, 0.025]; vs NCM seed 1 0.020 [0.014, 0.026] | 0.31 [0.29, 0.32] vs NCM seed 1 | NCM 0.11, AR 0.16 | 3.0% | 20% | ar-sft-seed1, judge-seed1 |
+| mean of 2 seeds each | 1B | large | NCM 0.242, AR 0.255 | 0.013 [0.007, 0.019] | 0.32 (seed-matched pairs) | | | | gen-sft-seed1, judge-seed1 |
 | AR (ceiling) | ~10B | node recipe | 0.285 [0.277, 0.293] | 0.063 [0.057, 0.070] vs NCM 1B small | 0.21 [0.19, 0.22] vs NCM 1B small | 0.24 | 1.4% | 12% | eval1500, judge1500 |
 
 Ablations, change in ROUGE-L against the model named, paired on the same questions:
@@ -1504,6 +1505,28 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
+### Judge on the second seeds (`judge-seed1`, finished 20:25 Central 2026-11-27, exit 0)
+
+Same judge and settings as `judge-big`, on NCM seed 1 against AR seed 1 at each size. No
+on-demand L40S was free, so one on-demand A10G, about 40 minutes, about $0.70; the instance
+ended itself.
+
+| pairing (large-batch SFT) | NCM preferred [95%] | NCM wins | AR wins | split | BERTScore NCM | BERTScore AR |
+|---|---|---|---|---|---|---|
+| NCM 1B seed 1 vs AR 1B seed 1 | 0.31 [0.29, 0.32] | 9% | 49% | 42% | 0.11 | 0.16 |
+| NCM 600M seed 1 vs AR 600M seed 1 | 0.29 [0.27, 0.30] | 9% | 53% | 38% | 0.09 | 0.18 |
+| for reference, seed 0 (`judge-big`): 1B / 600M | 0.33 / 0.31 | 12% / 10% | 47% / 49% | 42% / 42% | 0.11 / 0.09 | 0.14 / 0.16 |
+
+In words: on the second seeds the judge prefers the AR a little more strongly than on the first
+(0.31 and 0.29 against 0.33 and 0.31), in line with the stronger AR seeds' larger ROUGE-L leads.
+The NCM wins outright on about one question in eleven, the AR on about one in two, and the rest
+split. Averaged over the two seed-matched pairs, the NCM is preferred 0.32 at 1B and 0.30 at
+600M. So both metrics agree on the direction, and the judge makes the gap look wider: the AR
+wins outright five times as often as the NCM, while ROUGE-L puts the two 1-3 points apart. The
+judge leaned toward the first position by 0.20 (1B) and 0.16 (600M), inside the range seen
+before and cancelled by judging both orders. Cross-seed pairs (NCM seed 0 against AR seed 1 and
+the reverse) were not judged.
+
 ### Second SFT seed for the 600M NCM (`gen600-sft-seed1`, finished 19:39 Central 2026-11-27, exit 0)
 
 `gen600-sft-big` again with `--seed 1`, all 1,525 steps, then the 1,500 questions at 15 and 12
@@ -1525,7 +1548,7 @@ SFT is steady and the seed noise sits on the AR side. The 600M gap is about twic
 600M to 1B tokens, the AR loses 0.009 on the seed means), though two sizes are a thin trend and
 the AR's drop is within its seed spread. As on the 1B seed, level 0 is a little less exact and
 MORE fires a little more often than on seed 0, which reads as noise in where SFT leaves the
-length guess. Not judged yet.
+length guess. Judged in `judge-seed1`.
 
 ### Second SFT seed for the 1B NCM (`gen-sft-seed1`, finished 18:48 Central 2026-11-27, exit 0)
 
@@ -1549,7 +1572,7 @@ The earlier "tie" at 1B was the AR's weaker seed. The real 1B gap is about 0.013
 the 600M gap; it is significant but small: on average the AR's answer matches about 1.3 more
 words in a hundred of the reference, in order. The one-region bucket swings by seed on both models
 (NCM 0.356 / 0.310, AR 0.366 / 0.496); it is only 64 questions, so read it loosely. 12 levels
-again costs 0.001. Not judged yet; the judge on seed 0 (0.33) is the number to use until it is.
+again costs 0.001. Judged in `judge-seed1`.
 
 ### A training mix fitted to level 0's errors (`gen-mix-l0`, finished 17:35 Central 2026-11-27, exit 0)
 
