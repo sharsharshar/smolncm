@@ -61,6 +61,8 @@ class GenerationSettings:
     # after the region it picks. keep_end_features returns what it reads, to train one.
     end_detector: object | None = None
     keep_end_features: bool = False
+    # Models with a trim level: let it cut (off: the same model with only level 1's trim).
+    second_trim: bool = True
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,7 @@ class Generation:
     more_fired: int
     generator_passes: int
     end_features: Tensor | None = None  # (kept regions, dim): the last pass averaged per region
+    late_trimmed: int = 0  # regions the trim level cut after level 1 kept them
 
 
 @torch.no_grad()
@@ -179,11 +182,22 @@ def _generate_one(
     # Soft decisions carry each level's code mixture; None keeps today's hard path untouched.
     codes = [soft_codes(level1_logits[:kept], quantizer.codebook(0), settings.soft_temperature)[None]] if settings.soft_decisions else None
 
+    late_trimmed = 0
     for level in range(1, levels):
         so_far = quantizer.canvas_from_ids(ids) if codes is None else quantizer.canvas_from_codes(codes)
         logits = run.level(level, quantizer.down(level, so_far))
+        if level == config.trim_level:
+            logits = _trim_mask(logits, config, settings.second_trim)
         picked = _pick(logits, settings.temperatures[level], rng)
         passes += run.cost
+        if level == config.trim_level:
+            cut = (picked[:: config.schedule[level]] == config.trim_blank_id).nonzero()
+            if len(cut):
+                # Cut that region and every later one, at every level so far.
+                late_trimmed, regions = regions - int(cut[0]), int(cut[0])
+                ids = [x[:, : regions * config.schedule[k]] for k, x in enumerate(ids)]
+                codes = None if codes is None else [x[:, : regions * config.schedule[k]] for k, x in enumerate(codes)]
+                picked, logits = picked[: regions * config.schedule[level]], logits[: regions * config.schedule[level]]
         if level in config.two_step_levels:
             # Keep half the picks, then choose the rest with those on the canvas. The second pass
             # sees the hard picks even with soft decisions: that canvas is built by the training code.
@@ -218,7 +232,7 @@ def _generate_one(
     if config.pad_regions:
         regions = max(1, -(-end // config.region_size))  # the canvas is never trimmed; count what holds text
     return Generation(tokens[:end], asked, regions, more_fired, passes,
-                      end_features=features if settings.keep_end_features else None)
+                      end_features=features if settings.keep_end_features else None, late_trimmed=late_trimmed)
 
 
 def default_temperatures(levels: int) -> tuple[float, ...]:
@@ -275,6 +289,17 @@ def _sketch(run: _Runner, config, regions, allow_more, settings, rng) -> tuple[T
     if config.pad_regions:
         logits[:, config.blank_id] = float("-inf")  # trained to pad spare regions, never to trim them
     return _pick(logits, settings.temperatures[0], rng), logits
+
+
+def _trim_mask(logits: Tensor, config, allowed: bool) -> Tensor:
+    """The trim level's BLANK only counts at a region's first position, never in the first region
+    (that would leave no answer), and not at all when the second trim is switched off."""
+    logits = logits.clone()
+    per = config.schedule[config.trim_level]
+    banned = torch.arange(len(logits), device=logits.device) % per != 0
+    banned[:per] = True
+    logits[banned if allowed else slice(None), config.trim_blank_id] = float("-inf")
+    return logits
 
 
 def monotone_stop(p_pad: Tensor) -> int:

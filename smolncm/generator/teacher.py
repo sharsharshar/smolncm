@@ -46,11 +46,20 @@ def build_teacher_inputs(
     config: GeneratorConfig,
     corrupt: bool = True,
     generator: torch.Generator | None = None,
+    sketch_model: NCMGenerator | None = None,
 ) -> TeacherInputs:
+    """sketch_model: with a trim level, the model whose own sketch fills a share of the spare
+    regions (trim_sketch_share); without it every filled spare region takes another answer's codes."""
     _check_matching_layout(tokenizer, config)
     # The tokenizer is region-local, so encoding the PAD-only regions past an answer's end
     # cannot change the codes of its real regions.
     ids = list(tokenizer.encode(batch.answer))
+    trim = config.trim_level
+    # What the canvas is built from: the true codes, except a trim model's spare regions before
+    # the trim level, which hold what generation would have put there.
+    fed_ids = list(ids)
+    if trim is not None:
+        fed_ids[:trim] = spare_codes(ids, batch, config, generator, sketch_model, tokenizer)
     z = tokenizer.embed(batch.answer).float() if config.corrective_targets and corrupt else None
     total_regions = batch.answer.shape[1] // config.region_size
     more = batch.canvas_regions < batch.true_regions
@@ -70,14 +79,23 @@ def build_teacher_inputs(
         else:
             # Fine levels only ever see canvases that fit: trimmed regions don't exist, and on
             # MORE examples the fine levels would never run at inference.
-            level_valid = (region_of[None] < kept[:, None]) & ~more[:, None]
+            reach = batch.canvas_regions if trim is not None and level <= trim else kept
+            level_valid = (region_of[None] < reach[:, None]) & ~more[:, None]
             level_labels = torch.where(level_valid, ids[level], IGNORE)
+            if trim is not None and level <= trim:
+                # Spare regions up to the trim level: never graded on their filler; at the trim
+                # level each one's first position learns BLANK.
+                spare = level_valid & (region_of[None] >= batch.true_regions[:, None])
+                level_labels = torch.where(spare, IGNORE, level_labels)
+                if level == trim:
+                    first = (torch.arange(len(region_of), device=canvas.device) % per_region == 0)[None]
+                    level_labels = torch.where(spare & first, config.trim_blank_id, level_labels)
         two_step = level in config.two_step_levels
         fed = None
         if level < config.num_levels - 1 or two_step:
             # The last level is fed only to its own second pass; it borrows the last rate.
             rate = config.corruption[min(level, config.num_levels - 2)] if corrupt else 0.0
-            fed = _corrupt(ids[level], rate, config.codebook_sizes[level], generator)
+            fed = _corrupt(fed_ids[level], rate, config.codebook_sizes[level], generator)
         if two_step:
             if config.two_step_random:
                 first = torch.rand(level_labels.shape, generator=generator, device=canvas.device) < 0.5
@@ -133,10 +151,73 @@ def teacher_forward(
     attention: str = "sdpa",
 ) -> tuple[GeneratorOutput, TeacherInputs]:
     """All levels in one pass, plus level 0. `model` may be wrapped for multi-GPU training."""
-    config = getattr(model, "module", model).config
-    inputs = build_teacher_inputs(batch, tokenizer, config, corrupt, generator)
+    inner = getattr(model, "module", model)
+    inputs = build_teacher_inputs(batch, tokenizer, inner.config, corrupt, generator, sketch_model=inner)
     blocks = [LevelBlock(*block) for block in zip(inputs.block_levels, inputs.canvases, inputs.valid, inputs.chosen)]
     return model(batch.prompt, batch.prompt_len, blocks, with_level0=True, attention=attention), inputs
+
+
+@torch.no_grad()
+def spare_codes(
+    ids: list[Tensor],
+    batch: GeneratorBatch,
+    config: GeneratorConfig,
+    generator: torch.Generator | None = None,
+    model: NCMGenerator | None = None,
+    tokenizer: NCMTokenizer | None = None,
+) -> list[Tensor]:
+    """Codes of the levels before the trim level, with every too-big canvas's spare regions
+    filled the way generation fills them: level 1 rarely blanks them all, so they reach the trim
+    level holding text that looks real. Each such row takes the next row's answer, read from its
+    start again whenever it runs out, or (trim_sketch_share of rows, given a model) the model's
+    own sketch of those regions, sampled as generation samples them."""
+    true, size = batch.true_regions, batch.canvas_regions
+    too_big = size > true
+    donor = torch.roll(torch.arange(len(true), device=true.device), 1)
+    total = batch.answer.shape[1] // config.region_size
+    filled, spares = [], []
+    for level in range(config.trim_level):
+        per = config.schedule[level]
+        position = torch.arange(total * per, device=true.device)
+        region_of, slot = position // per, position % per
+        spare = too_big[:, None] & (region_of[None] >= true[:, None]) & (region_of[None] < size[:, None])
+        source = (region_of[None] % true[donor][:, None]) * per + slot[None]
+        filled.append(torch.where(spare, ids[level][donor].gather(1, source), ids[level]))
+        spares.append(spare)
+    if model is None or config.trim_sketch_share <= 0 or not bool(too_big.any()):
+        return filled
+    drawn = torch.rand(len(true), generator=generator, device=true.device) < config.trim_sketch_share
+    rows = (too_big & drawn).nonzero()[:, 0]
+    if len(rows):
+        _sketch_spare(model, tokenizer, batch, filled, spares, rows, config, generator)
+    return filled
+
+
+def _sketch_spare(model, tokenizer, batch, filled, spares, rows, config, generator) -> None:
+    """Writes the model's own picks into `filled`'s spare regions for `rows`, level by level, on a
+    canvas holding the true codes everywhere else."""
+    from smolncm.generator.generate import default_temperatures  # generate imports this module
+
+    quantizer = tokenizer.quantizer
+    cache = model.encode_prompt(batch.prompt[rows], batch.prompt_len[rows])
+    temperatures = default_temperatures(config.num_levels)
+    canvas = torch.zeros(len(rows), batch.answer.shape[1], config.canvas_dim, device=batch.answer.device)
+    for level in range(config.trim_level):
+        per = config.schedule[level]
+        valid = (torch.arange(filled[level].shape[1], device=canvas.device) // per)[None] < batch.canvas_regions[rows][:, None]
+        block = LevelBlock(level, quantizer.down(level, canvas), valid)
+        # Codes only: a region that reaches the trim level is one level 1 did not blank.
+        logits = model(None, None, [block], with_level0=False, cache=cache).level_logits[0][..., : config.codebook_sizes[level]]
+        if temperatures[level] <= 0:
+            picked = logits.argmax(dim=-1)
+        else:
+            probs = (logits.float() / temperatures[level]).softmax(dim=-1)
+            picked = torch.multinomial(probs.reshape(-1, probs.shape[-1]), 1, generator=generator).view(probs.shape[:2])
+        codes = torch.where(spares[level][rows], picked, filled[level][rows])
+        filled[level] = filled[level].index_put((rows,), codes)
+        with torch.autocast(device_type=canvas.device.type, enabled=False):
+            copies = quantizer.up(level, F.embedding(codes, quantizer.codebook(level)))
+            canvas = canvas + quantizer.shape(level, copies)
 
 
 def _level1_targets(

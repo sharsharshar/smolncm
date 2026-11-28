@@ -63,8 +63,7 @@ class NCMGenerator(nn.Module):
         self.norm = RMSNorm(config.dim, config.norm_eps)
         self.level0_head = nn.Linear(config.dim, config.max_regions, bias=False)
         self.level_heads = nn.ModuleList(
-            nn.Linear(config.dim, size + (2 if level == 0 else 0), bias=False)
-            for level, size in enumerate(config.codebook_sizes)
+            nn.Linear(config.dim, config.level_options(level), bias=False) for level in range(config.num_levels)
         )
         self.apply(self._init)
 

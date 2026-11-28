@@ -45,6 +45,12 @@ def main() -> None:
     parser.add_argument("--slot-sticker", action="store_true", help="ablation: learned slot-in-region vector per level")
     parser.add_argument("--pad-regions", action="store_true",
                         help="length fix: spare regions of a too-big SFT canvas are padded at every level, never BLANK")
+    parser.add_argument("--trim-level", type=int, default=None,
+                        help="second trim: this level (1-based, as in DESIGN.md; 4 = 4 positions per region at 12 "
+                             "levels) gets its own BLANK; SFT from a checkpoint without one adds it")
+    parser.add_argument("--trim-sketch-share", type=float, default=0.5,
+                        help="second trim: share of too-big canvases whose spare regions hold the model's own sketch "
+                             "(the rest hold another answer's codes)")
     parser.add_argument("--canvas-mix", default=None,
                         help="SFT canvas sizes as exact,too_big,too_small,max_extra,max_fewer (default 0.6,0.25,0.15,3,2)")
     parser.add_argument("--canvas-offsets", type=Path, default=None,
@@ -78,6 +84,8 @@ def main() -> None:
         overrides["corrective_targets"] = True
     if args.pad_regions:
         overrides["pad_regions"] = True
+    if args.trim_level is not None:
+        overrides |= {"trim_level": args.trim_level - 1, "trim_sketch_share": args.trim_sketch_share}
     overrides = overrides or None
     mix = CanvasMix()
     if args.canvas_mix:

@@ -57,7 +57,14 @@ def load_generator(path: Path, device: str, overrides: dict | None = None) -> NC
     checkpoint = torch.load(path, map_location=device, weights_only=False)
     config = GeneratorConfig(**{k: tuple(v) if isinstance(v, list) else v for k, v in checkpoint["config"].items()})
     model = NCMGenerator(replace(config, **(overrides or {}))).to(device)
-    missing, unexpected = model.load_state_dict(checkpoint["model"], strict=False)
+    state = checkpoint["model"]
+    trim = model.config.trim_level
+    if trim is not None and config.trim_level is None:
+        # The trim level's BLANK row is new; the codebook rows carry over, BLANK keeps its fresh init.
+        key = f"level_heads.{trim}.weight"
+        own = model.state_dict()[key]
+        state = {**state, key: torch.cat([state[key].to(own), own[state[key].shape[0]:]])}
+    missing, unexpected = model.load_state_dict(state, strict=False)
     if unexpected or (missing and not overrides):
         raise RuntimeError(f"checkpoint does not fit the model: missing {missing}, unexpected {unexpected}")
     return model

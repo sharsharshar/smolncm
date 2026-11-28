@@ -218,7 +218,7 @@ class ScriptedModel:
             return GeneratorOutput(logits, ())
         block = blocks[0]
         count = block.canvas.shape[1]
-        options = self.config.codebook_sizes[block.level] + (2 if block.level == 0 else 0)
+        options = self.config.level_options(block.level)
         logits = torch.zeros(1, count, options)
         if block.level == 0:
             wanted = self.sketches.pop(0)
@@ -818,3 +818,119 @@ def test_end_detector_learns_where_answers_end():
         targets.append(end)
     detector = train_end_detector(features[:300], targets[:300], dim=16, steps=300, seed=0)
     assert end_accuracy(detector, features[300:], targets[300:]) > 0.9
+
+
+def _trim_config(tiny_generator_config, **extra):
+    from dataclasses import replace
+
+    return replace(tiny_generator_config, trim_level=2, **extra)
+
+
+def test_spare_regions_get_another_answers_codes(tiny_generator_config, tokenizer):
+    from smolncm.generator.teacher import spare_codes
+
+    config = _trim_config(tiny_generator_config)
+    batch = make_batch(config, true_regions=[2, 2, 3], canvas_regions=[2, 4, 2], prompt_lens=[4, 2, 3])
+    codes = list(tokenizer.encode(batch.answer))
+    filled = spare_codes(codes, batch, config)
+    assert len(filled) == config.trim_level
+    for level in range(config.trim_level):
+        per = config.schedule[level]
+        # Row 1's spare regions 2 and 3 take the next row over's (row 0's) regions 0 and 1.
+        assert filled[level][1, 2 * per :].tolist() == codes[level][0, : 2 * per].tolist()
+        assert filled[level][1, : 2 * per].tolist() == codes[level][1, : 2 * per].tolist()
+        for row in (0, 2):  # exact and too small: nothing changes
+            assert torch.equal(filled[level][row], codes[level][row])
+
+
+def test_trim_level_sees_spare_regions_and_learns_to_cut_them(tiny_generator_config, tokenizer):
+    config = _trim_config(tiny_generator_config)
+    batch = make_batch(config, true_regions=[2, 2, 3], canvas_regions=[2, 4, 2], prompt_lens=[4, 2, 3])
+    inputs = build_teacher_inputs(batch, tokenizer, config, corrupt=False)
+    codes = tokenizer.encode(batch.answer)
+    assert inputs.labels[0][1, 2:].tolist() == [config.blank_id] * 2, "level 1 still trims"
+    for level in (1, 2):
+        per = config.schedule[level]
+        valid, labels = inputs.valid[level], inputs.labels[level]
+        assert valid[1].all(), "spare regions reach the trim level"
+        assert labels[1, : 2 * per].tolist() == codes[level][1, : 2 * per].tolist()
+    assert (inputs.labels[1][1, 2 * 2 :] == IGNORE).all(), "filler is not graded before the trim level"
+    per = config.schedule[2]
+    trim = inputs.labels[2][1]
+    assert trim[2 * per] == config.trim_blank_id and trim[3 * per] == config.trim_blank_id
+    assert (trim[2 * per + 1 : 3 * per] == IGNORE).all() and (trim[3 * per + 1 :] == IGNORE).all()
+    assert config.trim_blank_id not in inputs.labels[2][0] and config.trim_blank_id not in inputs.labels[2][2]
+    later = config.schedule[3]
+    assert inputs.valid[3][1, : 2 * later].all() and not inputs.valid[3][1, 2 * later :].any(), "cut regions end there"
+    assert not inputs.valid[2][2].any(), "MORE rows still skip the fine levels"
+
+
+class TrimScriptedModel(ScriptedModel):
+    """Also fires the trim level's BLANK everywhere, so only the allowed spots can count."""
+
+    def __init__(self, config, level0_regions, sketches):
+        super().__init__(config, level0_regions, sketches)
+        self.seen = []
+
+    def __call__(self, prompt, prompt_len, blocks, with_level0, cache=None, attention="sdpa"):
+        out = super().__call__(prompt, prompt_len, blocks, with_level0, cache, attention)
+        if with_level0:
+            return out
+        level = blocks[0].level
+        self.seen.append((level, blocks[0].canvas.shape[1]))
+        if level != self.config.trim_level:
+            return out
+        logits = out.level_logits[0].clone()
+        logits[0, :, self.config.trim_blank_id] = 10.0
+        return GeneratorOutput(None, (logits,))
+
+
+def test_generation_cuts_at_the_first_region_the_trim_level_blanks(tiny_generator_config, tokenizer):
+    from dataclasses import replace
+
+    config = _trim_config(tiny_generator_config)
+    model = TrimScriptedModel(config, level0_regions=3, sketches=[[5, 6, 7]])
+    result = generate(model, tokenizer, [3, 4], GREEDY)
+    # BLANK never counts in the first region or off a region's first position: region 1 is cut.
+    assert (result.regions, result.late_trimmed) == (1, 2)
+    assert model.seen[-1] == (3, 1 * config.schedule[3]), "later levels run on the kept region only"
+    assert len(result.tokens) <= config.region_size
+    off = TrimScriptedModel(config, level0_regions=3, sketches=[[5, 6, 7]])
+    kept = generate(off, tokenizer, [3, 4], replace(GREEDY, second_trim=False))
+    assert (kept.regions, kept.late_trimmed) == (3, 0)
+
+
+def test_tiny_generator_learns_to_cut_filled_spare_regions(tiny_generator_config, tokenizer):
+    torch.manual_seed(0)
+    config = _trim_config(tiny_generator_config)
+    model = NCMGenerator(config).train()
+    batch = make_batch(config, [1, 2, 1, 2, 3, 1], [3, 4, 2, 2, 4, 4], [3, 5, 2, 4, 1, 6], seed=1)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-3)
+    for _ in range(250):
+        loss = generator_loss(*teacher_forward(model, tokenizer, batch, corrupt=False)).total
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    model.eval()
+    output, inputs = teacher_forward(model, tokenizer, batch, corrupt=False)
+    labels = inputs.labels[config.trim_level]
+    blank = labels == config.trim_blank_id
+    keep = (labels != IGNORE) & ~blank
+    predicted = output.level_logits[config.trim_level].argmax(-1)
+    assert blank.sum() >= 8 and (predicted[blank] == config.trim_blank_id).float().mean() > 0.9
+    assert (predicted[keep] != config.trim_blank_id).float().mean() > 0.9
+
+
+def test_a_checkpoint_without_the_trim_gets_a_fresh_blank_row(tiny_generator_config, tmp_path):
+    from dataclasses import asdict
+
+    from smolncm.generator.train import load_generator
+
+    torch.manual_seed(0)
+    plain = NCMGenerator(tiny_generator_config)
+    path = tmp_path / "generator.pt"
+    torch.save({"config": asdict(tiny_generator_config), "model": plain.state_dict()}, path)
+    grown = load_generator(path, "cpu", overrides={"trim_level": 2})
+    head = grown.level_heads[2].weight
+    assert head.shape[0] == tiny_generator_config.codebook_sizes[2] + 1
+    assert torch.equal(head[:-1], plain.level_heads[2].weight)

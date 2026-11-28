@@ -32,6 +32,7 @@ class Answer:
     level0_regions: int | None = None  # NCM: what level 0 asked for
     more_fired: int | None = None
     hit_limit: bool = False  # AR: ran out of new tokens before im_end
+    late_trimmed: int | None = None  # NCM with a trim level: regions it cut after level 1 kept them
 
 
 def rouge_l(candidate: str, reference: str) -> float:
@@ -152,5 +153,8 @@ def summarize(answers: Sequence[Answer], region_size: int) -> dict:
                 "regions_mean_error": float(np.mean(error)),
                 "more_fired": float(np.mean([(a.more_fired or 0) > 0 for a in rows])),
             }
+        if any(a.late_trimmed for a in rows):
+            stats |= {"second_trim_fired": float(np.mean([(a.late_trimmed or 0) > 0 for a in rows])),
+                      "second_trim_regions": float(np.mean([a.late_trimmed or 0 for a in rows]))}
         summary[model] = stats
     return summary

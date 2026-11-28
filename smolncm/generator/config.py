@@ -56,6 +56,13 @@ class GeneratorConfig:
     # with BLANK. Generation then never trims and the answer ends at the first PAD, so a long
     # canvas costs padding instead of filler, and later levels can still move the end.
     pad_regions: bool = False
+    # Second trim (owner, 2026-11-28): this 0-based level gets its own BLANK, fired at a region's
+    # first position to cut that region and every later one. Level 1 trims before any content
+    # exists; by here the canvas holds three levels of it. In SFT the spare regions of a too-big
+    # canvas reach this level holding what generation would put there: another answer's codes, or
+    # (trim_sketch_share of the time) the model's own sketch of the levels before ("mix 1 and 2").
+    trim_level: int | None = None
+    trim_sketch_share: float = 0.5
 
     def __post_init__(self) -> None:
         _validate(self)
@@ -101,6 +108,15 @@ class GeneratorConfig:
     def more_id(self) -> int:
         return self.codebook_sizes[0] + 1
 
+    @property
+    def trim_blank_id(self) -> int | None:
+        """The trim level's BLANK: one extra option past its codebook."""
+        return None if self.trim_level is None else self.codebook_sizes[self.trim_level]
+
+    def level_options(self, level: int) -> int:
+        """Size of a 0-based level's menu: its codebook plus BLANK / MORE where they exist."""
+        return self.codebook_sizes[level] + (2 if level == 0 else 1 if level == self.trim_level else 0)
+
 
 def default_corruption(levels: int) -> tuple[float, ...]:
     """One rate per level except the last, sliding evenly from 65% down to 35%.
@@ -129,3 +145,14 @@ def _validate(config: GeneratorConfig) -> None:
         raise ValueError("every schedule entry must divide region_size")
     if config.loss_weighting not in ("level", "code"):
         raise ValueError(f"loss_weighting must be 'level' or 'code', got {config.loss_weighting!r}")
+    if config.trim_level is not None:
+        if not 1 <= config.trim_level < len(config.schedule):
+            raise ValueError(f"trim_level must be a 0-based level after level 1, got {config.trim_level}")
+        # Spare regions are padded instead of trimmed there; corrective targets recompute the codes
+        # the spare regions are filled with; two-step levels would need a second cut per pass.
+        if config.pad_regions or config.corrective_targets:
+            raise ValueError("trim_level does not combine with pad_regions or corrective_targets")
+        if any(positions == config.region_size for positions in config.schedule[: config.trim_level + 1]) and config.two_step:
+            raise ValueError("trim_level must come before every two-step level")
+        if not 0.0 <= config.trim_sketch_share <= 1.0:
+            raise ValueError(f"trim_sketch_share must be in [0, 1], got {config.trim_sketch_share}")

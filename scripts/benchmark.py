@@ -75,6 +75,8 @@ def main() -> None:
                         help="NCM: run only the first N levels and decode from there (a shorter schedule, untrained)")
     parser.add_argument("--end-detector", type=Path, default=None,
                         help="NCM: cut each answer after the region this end detector picks (scripts/end_detector.py)")
+    parser.add_argument("--no-second-trim", action="store_true",
+                        help="NCM with a trim level: switch its cut off (the same model, only level 1 trims)")
     parser.add_argument("--pad-stop", choices=("sample", "map"), default="sample",
                         help="NCM pad_regions models: each region decides padding alone, or one most likely end point")
     parser.add_argument("--two-step-select", choices=("alternate", "mean_field"), default="alternate",
@@ -133,7 +135,7 @@ def main() -> None:
                   frequency_penalty=args.frequency_penalty, frequency_deficit=args.frequency_deficit,
                   adjacency_penalty=tuple(float(v) for v in args.adjacency_penalty.split(",") if v),
                   frequency_allowance=allowance, by_region=args.by_region, levels=args.levels,
-                  two_step_select=args.two_step_select, pad_stop=args.pad_stop)
+                  two_step_select=args.two_step_select, pad_stop=args.pad_stop, second_trim=not args.no_second_trim)
     if args.end_detector is not None:
         from smolncm.generator.end_detector import load_end_detector
 
@@ -159,7 +161,8 @@ def main() -> None:
                 gen, seconds = ncm_answer(ncm, tokenizer, prompt, settings, args.device)
                 ncm_text = text.decode(gen.tokens)
                 pair.append(Answer("ncm", qid, ncm_text, len(reference), len(gen.tokens), seconds, gen.generator_passes,
-                                   rouge_l(ncm_text, ref_text), gen.regions, gen.level0_regions, gen.more_fired))
+                                   rouge_l(ncm_text, ref_text), gen.regions, gen.level0_regions, gen.more_fired,
+                                   late_trimmed=gen.late_trimmed))
             if ar is not None:
                 ar_tokens, passes, hit_limit, ar_seconds = timed_ar_answer(ar, prompt, args.max_new_tokens, args.device, **guards)
                 ar_text = text.decode(ar_tokens)

@@ -100,6 +100,7 @@ generator:
 - on-policy length stage: off / on
 - spare regions on a too-big canvas: **BLANK trims them at level 1** / every level pads them and nothing gets trimmed (with a 40 / 45 / 15 mix reaching 8 regions too big)
 - end detector: **off** / a small head reads the finished canvas and picks the region the answer ends in, later regions get cut (trained on the model's own answers, generator frozen, only cuts)
+- second trim ("add a second trim decision at a later level"): **off** / level 4 gets its own BLANK at each region's first position, cutting that region and everything after. in sft the spare regions of a too-big canvas reach level 4 holding either another answer's regions or the model's own sketch of levels 1-3, half and half ("mix 1 and 2"), and only level 4 grades them
 - region-autoregressive ncm as a baseline: one region at a time, the text so far in the prompt, no level 0 / BLANK / MORE
 - sft batch: 2,048 tokens per step / **131,072 by gradient accumulation** (the 10b ar's sft recipe; "make 131k token batches the standard")
 - sft seed (600m ar): **0** / 1, to see whether its lead on short answers is luck
