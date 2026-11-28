@@ -1,4 +1,4 @@
-# Status (updated 2026-11-27)
+# Status (updated 2026-11-28)
 
 ## Where things stand (2026-11-27)
 
@@ -9,7 +9,8 @@ and an LLM judge prefers the AR a little over two to one at both sizes (NCM pref
 to 0.014 and the NCM's by at most 0.002, so single-seed gaps under about 0.015 are not to be
 trusted. NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
 open fault is where answers end, and neither a wider nor a fitted training mix fixes it.
-Running: a 12-level retrain. Every result below
+Running: a 12-level retrain, a third data size (2B tokens, both models) and the judge on the
+cross-seed pairs. Every result below
 is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
 
 ### Results table for the paper
@@ -1995,36 +1996,44 @@ the generator until some small generator writes non-repeating text.
 Spend so far is roughly $20 to $25 of L40S time (about 11 instance hours at about $1.90 to $2.24
 per hour, prices from memory); the cloud key cannot read billing, so check the console for the real figure.
 
-## Next steps, in order
+## Next steps, in order (2026-11-28)
 
-1. Capacity on the stable recipe (job name `tok-cap2`): A+B with (a) a second full-resolution
-   level, `--schedule 1,2,8,32,32`; (b) 16,384-entry codebooks, `--codebook-size 16384`; (c) both;
-   and (d) A+B alone for 30,000 steps to see where longer training levels off now. On the unstable
-   recipe (a) gave +5 points and (b) +9 before falling back.
-2. Take the best combination to a gentler schedule, aiming for well above 95% exact tokens. If
-   capacity still buys little, compare the remaining differences from the authors' tokenizer:
-   linear-interpolation upsampling, learned level-1 down/up sampling, commitment loss averaged
-   over levels (see `models/quant.py` in github.com/HazyResearch/ncm).
-3. Ablate dead-code restarts: an NCM author reports they help reconstruction but hurt generation.
-4. Only then retrain a small generator on the new tokenizer and check generated text with
-   `scripts/sample_answers.py` before any full pretraining run.
-5. Full runs need generator pretraining data again (the 10B-token set lived on the first node and
-   is gone): rebuild it on AWS with `scripts/prepare_generator_data.py` and keep it in S3.
+1. `gen-12lv` (12-level schedule retrained end to end, 1B tokens): due late Saturday 2026-11-28.
+   Score against `gen-sft-big` at 12 levels and both AR seeds, then judge. If it holds up, the
+   12-level model replaces the 15-level one as the standard for new runs.
+2. Third data size (owner, 2026-11-28: "do everything"): `gen-full2b` and `ar-full2b`, the 1B
+   recipe on 2B tokens of the same mix, one pass, 15 levels and the fine-15lv tokenizer so the
+   points line up with 600M and 1B. Both on on-demand L40S (g6e.xlarge, about $1.86/h), launched
+   23:37 Central 2026-11-27. NCM: data build, about 85 hours of pretraining, SFT seed 0, 1,500
+   questions at 15 and 12 levels (cap 110 h, about $175 expected). AR: waits for the NCM job's
+   data, then about 20 hours of pretraining and SFT seeds 0 and 1 (cap 72 h, about $55). The NCM's
+   second SFT seed is a separate launch once its pretraining ends. Then judge.
+3. 10B tokens when the P quota allows (owner: "in the case we get more p instances, we can do like
+   10B pretraining like we did with the gb300s"). The training code already runs data-parallel
+   under torchrun (`smolncm/distributed.py`), as on the B300 node. Plan: one p4d.24xlarge (8x A100,
+   96 P vCPUs; the request for 96 on demand has been open since 2026-11-27, the P Spot quota is 8),
+   rebuild the 10B pairs and AR data there, NCM then AR, both with the large-batch SFT. Rough
+   estimate: about 40 hours for the NCM and 10 for the AR at about $22/h on demand, about
+   $1,100-1,300 in all, and over the $300 daily alert while it runs. The global batch and learning
+   rate for 8 GPUs come from the node run's recipe (`scripts/runbook.py`).
+4. Answer length, still NCM's main fault: neither a wider nor a fitted training mix helps
+   (`gen-mix`, `gen-mix-l0`). Level 1's trimming behaves like a fixed habit, not a reading of where
+   the answer ends. The next idea is to give level 1 a signal it can read; how is the owner's call
+   (below).
 
-## Decisions waiting on the owner
+## Decisions waiting on the owner (2026-11-28)
 
-- Keep one coarse code per 32-token region in the redesign? (Recommended: yes, adaptive length
-  depends on regions being independent.)
-- LLM judge for the benchmark, ROUGE-L only, or both? (`scripts/benchmark.py` writes
-  `answers.jsonl` so a judge can be added later without regenerating.)
-- A100s are out of reach for now (checked 2026-11-16 14:40 Central): AWS sells them only as
-  8-GPU p4d/p4de machines needing 96 P vCPUs; the P quota is 64 and the request for 96 is closed
-  without a change. The G quota is still 8 vCPUs; the request for 48 is closed without a change.
-- GPU availability (2026-11-16): the P quota is 64 vCPUs, but single-H100 p5.4xlarge has no
-  capacity on demand or Spot (Spot placement score 1 of 10 everywhere). One L40S (g6e) is usually
-  found after trying zones; A10G (g5.2xlarge, 24 GB, untested with our batches) scores 9. The
-  8x A100 p4d.24xlarge scores 9 but needs 96 P vCPUs; requests for 96 on demand and 64 Spot are
-  open. For now plan jobs for one L40S at a time.
+- How to mark the answer's end for level 1 (see the options in the 2026-11-28 conversation): an end
+  marker written into the canvas, a per-region "the answer ends here" output, or something else.
+- Whether the 12-level model becomes the standard once `gen-12lv` is scored, and if so whether the
+  600M and 2B points are redone at 12 levels for the paper (the 15-level series is what runs now).
+- The P Spot quota is 8 vCPUs; a request for 96 would allow a Spot p4d (about $15/h against about
+  $22/h on demand). The cloud key cannot file quota requests, so it has to come from the laptop
+  profile.
+
+Settled since 2026-11-16 (kept for the record): one coarse code per 32-token region, yes; benchmark
+on both ROUGE-L and an LLM judge, yes; 131,072-token SFT batches are the standard; 12 levels at
+inference.
 
 ## Literature update (2026-11-27)
 
