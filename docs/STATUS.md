@@ -8,7 +8,8 @@ and an LLM judge prefers the AR a little over two to one at both sizes (NCM pref
 1B and 0.30 at 600M, averaged over all four seed pairings). The AR's SFT seeds differ by up
 to 0.014 and the NCM's by at most 0.002, so single-seed gaps under about 0.015 are not to be
 trusted. NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
-open fault is where answers end, and neither a wider nor a fitted training mix fixes it.
+open fault is where answers end, and neither a wider nor a fitted training mix fixes it, nor an
+end detector reading the finished canvas (that canvas carries no readable sign of the end).
 Running: a 12-level retrain and a third data size (2B tokens, both models). Every result below
 is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
 
@@ -52,6 +53,7 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | the same, one end point chosen from all regions | BLANK, NCM 1B small | -0.007 [-0.010, -0.004] | pad-map |
 | training mix 40 / 45 / 15 up to 8 spare (uniform), BLANK kept | 60 / 25 / 15 up to 3, NCM 1B large | -0.006 [-0.009, -0.003] | gen-mix |
 | training mix half level 0's measured errors, half the old mix | 60 / 25 / 15 up to 3, NCM 1B large | -0.006 [-0.008, -0.003]; true length -0.006 [-0.010, -0.003] | gen-mix-l0 |
+| end detector cuts after the region it picks, 12 levels | no cut, NCM 1B large, 12 levels | -0.004 [-0.005, -0.003] | end-det |
 | true length given to level 0 (200 questions) | level 0's guess, NCM 1B small | +0.006 overall, +0.05 on one-region answers | len-oracle |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 1B seed 0) | no guard | -0.002 [-0.006, +0.003] / -0.031 [-0.036, -0.025] / -0.013 [-0.018, -0.009] | ar-guard |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 600M seed 0) | no guard | +0.001 [-0.003, +0.006] / -0.027 [-0.032, -0.021] / -0.012 [-0.016, -0.007] | ar-guard |
@@ -1505,6 +1507,43 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
+### End detector (`end-det`, finished 10:49 Central 2026-11-28, exit 0)
+
+The owner's pick for length (2026-11-28, over a second trim level or an end token): a small head
+(Linear 1024 to 256, GELU, Linear to 1, plus a per-region bias) reads the generator's last pass,
+averaged per region, and picks the region the answer ends in; later regions are cut. It was trained
+on the 1B large-batch NCM's own answers to 20,000 SFT training questions, generated as the benchmark
+does (12 levels, level 0 at 0.7), with the reference's region count as the label, capped at the
+regions kept since it only cuts. The generator stays frozen. Then the 1,500 questions with it,
+paired against `eval-12`'s p70 run (the same answers, uncut). One on-demand L40S, 1.2 hours, about
+$2.20; the instance ended itself.
+
+On 2,000 held-out training answers it picks the right end region 40.5% of the time, against 52.8%
+for keeping every region (within one region 68.0%). On the 1,500 questions:
+
+| | ROUGE-L | precision | recall | regions exact | too short | too long | length |
+|---|---|---|---|---|---|---|---|
+| uncut (eval-12 p70) | 0.242 | 0.250 | 0.258 | 23.3% | 25.7% | 51.0% | 1.07x |
+| end detector | 0.239 | 0.264 | 0.244 | 21.7% | 41.1% | 37.3% | 1.00x |
+
+Change -0.004 [-0.005, -0.003]. It cuts 37% of answers; of those, 212 get better and 303 worse,
+mean -0.010. One-region answers gain a little (0.356 to 0.363); every longer bucket loses.
+
+Two checks on the held-out answers, run locally from the saved features:
+- Cutting only when the head is confident does not rescue it. Cutting only where it gives the last
+  kept region under 5% leaves 46.5% exact, still below keeping all; every threshold in between is
+  worse than keeping all. The head is overconfident: its top pick averages 0.85 probability and is
+  right 40% of the time.
+- A linear probe on the same features plus the region's distance from the last kept one gets
+  52.5% at its best checkpoint (picked on the held-out set itself, so optimistic), against 52.8%
+  with the distance alone and 52.8% for keeping all.
+
+In words: the finished canvas, averaged per region, holds nothing a head can read about where this
+question's reference stops. The 256-wide head learned noise on top of that and cut answers that
+were the right length. With the gen-mix and gen-mix-l0 results this is the third length fix that
+loses, and the one with the clearest reason: the end is not marked in what the model writes. The
+ceiling on any length fix here is the true-length run, +0.013 at 12 levels.
+
 ### Judge on the cross-seed pairs (`judge-cross`, finished 00:49 Central 2026-11-28, exit 0)
 
 Same judge and settings as `judge-seed1`, on the two pairings it left out at each size: NCM seed
@@ -2039,14 +2078,16 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
    $1,100-1,300 in all, and over the $300 daily alert while it runs. The global batch and learning
    rate for 8 GPUs come from the node run's recipe (`scripts/runbook.py`).
 4. Answer length, still NCM's main fault: neither a wider nor a fitted training mix helps
-   (`gen-mix`, `gen-mix-l0`). Level 1's trimming behaves like a fixed habit, not a reading of where
-   the answer ends. The next idea is to give level 1 a signal it can read; how is the owner's call
-   (below).
+   (`gen-mix`, `gen-mix-l0`), and an end detector on the finished canvas loses 0.004 (`end-det`):
+   the canvas carries no readable sign of the end. The remaining ideas write the end into what the
+   model produces (an end token in the text, or a trim decision at a later level); which, if any,
+   is the owner's call (below). The most any length fix can gain is +0.013 (true length, 12 levels).
 
 ## Decisions waiting on the owner (2026-11-28)
 
-- How to mark the answer's end for level 1 (see the options in the 2026-11-28 conversation): an end
-  marker written into the canvas, a per-region "the answer ends here" output, or something else.
+- Length after the end detector lost (`end-det`): an end token in the answer text (the tokenizer
+  and both models retrain), a second trim decision at a later level (generator retrains), or leave
+  length as a disclosed fault, worth at most +0.013.
 - Whether the 12-level model becomes the standard once `gen-12lv` is scored, and if so whether the
   600M and 2B points are redone at 12 levels for the paper (the 15-level series is what runs now).
 - The P Spot quota is 8 vCPUs; a request for 96 would allow a Spot p4d (about $15/h against about
