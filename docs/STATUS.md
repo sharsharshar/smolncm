@@ -54,6 +54,7 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | training mix 40 / 45 / 15 up to 8 spare (uniform), BLANK kept | 60 / 25 / 15 up to 3, NCM 1B large | -0.006 [-0.009, -0.003] | gen-mix |
 | training mix half level 0's measured errors, half the old mix | 60 / 25 / 15 up to 3, NCM 1B large | -0.006 [-0.008, -0.003]; true length -0.006 [-0.010, -0.003] | gen-mix-l0 |
 | end detector cuts after the region it picks, 12 levels | no cut, NCM 1B large, 12 levels | -0.004 [-0.005, -0.003] | end-det |
+| 12-level schedule retrained end to end (tokenizer and generator, 1B tokens) | 15 levels stopped at 12, NCM 1B large | -0.003 [-0.006, +0.001]; vs the AR seed mean 0.015 [0.009, 0.021] against 0.013 [0.007, 0.019] | gen-12lv |
 | second trim at level 4 (spare regions half another answer, half own sketch), 12 levels | no second trim, NCM 1B large, 12 levels | +0.001 [-0.002, +0.004]; the same model with the cut off +0.001 [-0.002, +0.003] | gen-trim4 |
 | true length given to level 0 (200 questions) | level 0's guess, NCM 1B small | +0.006 overall, +0.05 on one-region answers | len-oracle |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 1B seed 0) | no guard | -0.002 [-0.006, +0.003] / -0.031 [-0.036, -0.025] / -0.013 [-0.018, -0.009] | ar-guard |
@@ -1508,6 +1509,33 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
+### The 12-level schedule retrained end to end (`gen-12lv`, finished 18:57 Central 2026-11-28, exit 0)
+
+Owner, 2026-11-27: "let's stop at 12 levels for now and queue retraining". Tokenizer (fine-15lv's
+recipe with the 12-level schedule, all 30,000 steps), 1B-token pretraining as `gen-full1b`, the
+standard large-batch SFT (seed 0), then the 1,500 questions. Spot L40S, 33.5 hours with no
+interruption, about $53; the instance ended itself. 163.1M parameters (170.1M at 15 levels: fewer
+level heads). Tokenizer ceiling: 99.80% of answer tokens and 76.8% of answers rebuilt exactly
+(the 15-level tokenizer decoded from 12 levels: 99.45% / 52%; from all 15: 99.93% / 93%). SFT ran at
+about 11,000 tokens per second against 6,900 at 15 levels, since a region has 172 canvas positions
+instead of 268.
+
+| at 12 levels, level 0 at 0.7 | ROUGE-L | by reference length (1 / 2-4 / 5-8 / 9-16 regions) | true length given | level 0 exact / within 1 (SFT eval) |
+|---|---|---|---|---|
+| 15-level model stopped at 12 (`gen-sft-big`, eval-12) | 0.242 | 0.356 / 0.257 / 0.260 / 0.212 | +0.013 [+0.009, +0.016] | 29% / 73% |
+| 12-level model (`gen-12lv`) | 0.240 | 0.329 / 0.255 / 0.258 / 0.211 | +0.012 [+0.008, +0.015] | 38% / 69% |
+
+Paired: the 12-level model against the 15-level one -0.003 [-0.006, +0.001]. Against the 1B ARs:
+seed 0 0.008 [0.001, 0.016], seed 1 0.022 [0.016, 0.028], seed mean 0.015 [0.009, 0.021], where
+the 15-level model at 12 levels has 0.013 [0.007, 0.019] on the same questions.
+
+In words: training the whole stack at 12 levels gives the same answers as training at 15 and
+stopping at 12, within noise, and slightly worse if anything (the loss sits on one-region answers,
+0.329 against 0.356, 64 questions). What it buys is cheaper training: the generator's SFT
+ran about 1.6x faster per token and the tokenizer rebuilds answers far better from 12 levels. At
+inference the two cost the same, since both run 12 levels. So the 15-level series (600M, 1B, 2B)
+stays valid as it is, run at 12 levels.
+
 ### Second trim at level 4 (`gen-trim4`, finished 21:00 Central 2026-11-28, exit 0)
 
 Owner, 2026-11-28: "Add a second trim decision at a later level ... the whole goal of this is to
@@ -2102,9 +2130,8 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
 
 ## Next steps, in order (2026-11-28)
 
-1. `gen-12lv` (12-level schedule retrained end to end, 1B tokens): due late Saturday 2026-11-28.
-   Score against `gen-sft-big` at 12 levels and both AR seeds, then judge. If it holds up, the
-   12-level model replaces the 15-level one as the standard for new runs.
+1. Judge on the 12-level retrain and the second trim against both 1B AR seeds (`judge-lt`,
+   on-demand L40S, launched 21:27 Central 2026-11-28, about 1.5 hours and $3).
 2. Third data size (owner, 2026-11-28: "do everything"): `gen-full2b` and `ar-full2b`, the 1B
    recipe on 2B tokens of the same mix, one pass, 15 levels and the fine-15lv tokenizer so the
    points line up with 600M and 1B. Both on on-demand L40S (g6e.xlarge, about $1.86/h), launched
@@ -2128,8 +2155,13 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
 
 ## Decisions waiting on the owner (2026-11-28)
 
-- Whether the 12-level model becomes the standard once `gen-12lv` is scored, and if so whether the
-  600M and 2B points are redone at 12 levels for the paper (the 15-level series is what runs now).
+- Whether 12-level training becomes the standard (`gen-12lv`): same quality as 15 levels stopped at
+  12 (-0.003 [-0.006, +0.001]), cheaper to train. My suggestion: keep the 15-level series for the
+  paper, run at 12 levels, and report the 12-level retrain as the ablation; train 12 levels only for
+  runs that start fresh (such as 10B), where it saves time.
+- Length after the second trim (+0.001, `gen-trim4`): try a variant of it (for example spare
+  regions always filled with the model's own sketch, closer to generation), try an end token in the
+  text, or leave length as a disclosed fault worth at most +0.013.
 - The P Spot quota is 8 vCPUs; a request for 96 would allow a Spot p4d (about $15/h against about
   $22/h on demand). The cloud key cannot file quota requests, so it has to come from the laptop
   profile.
