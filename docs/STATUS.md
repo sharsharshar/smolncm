@@ -54,8 +54,8 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | training mix 40 / 45 / 15 up to 8 spare (uniform), BLANK kept | 60 / 25 / 15 up to 3, NCM 1B large | -0.006 [-0.009, -0.003] | gen-mix |
 | training mix half level 0's measured errors, half the old mix | 60 / 25 / 15 up to 3, NCM 1B large | -0.006 [-0.008, -0.003]; true length -0.006 [-0.010, -0.003] | gen-mix-l0 |
 | end detector cuts after the region it picks, 12 levels | no cut, NCM 1B large, 12 levels | -0.004 [-0.005, -0.003] | end-det |
-| 12-level schedule retrained end to end (tokenizer and generator, 1B tokens) | 15 levels stopped at 12, NCM 1B large | -0.003 [-0.006, +0.001]; vs the AR seed mean 0.015 [0.009, 0.021] against 0.013 [0.007, 0.019] | gen-12lv |
-| second trim at level 4 (spare regions half another answer, half own sketch), 12 levels | no second trim, NCM 1B large, 12 levels | +0.001 [-0.002, +0.004]; the same model with the cut off +0.001 [-0.002, +0.003] | gen-trim4 |
+| 12-level schedule retrained end to end (tokenizer and generator, 1B tokens) | 15 levels stopped at 12, NCM 1B large | -0.003 [-0.006, +0.001]; vs the AR seed mean 0.015 [0.009, 0.021] against 0.013 [0.007, 0.019]; judge vs the ARs 0.31 against 0.32 | gen-12lv, judge-lt |
+| second trim at level 4 (spare regions half another answer, half own sketch), 12 levels | no second trim, NCM 1B large, 12 levels | +0.001 [-0.002, +0.004]; the same model with the cut off +0.001 [-0.002, +0.003]; judge vs the ARs 0.32 against 0.32 | gen-trim4, judge-lt |
 | true length given to level 0 (200 questions) | level 0's guess, NCM 1B small | +0.006 overall, +0.05 on one-region answers | len-oracle |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 1B seed 0) | no guard | -0.002 [-0.006, +0.003] / -0.031 [-0.036, -0.025] / -0.013 [-0.018, -0.009] | ar-guard |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 600M seed 0) | no guard | +0.001 [-0.003, +0.006] / -0.027 [-0.032, -0.021] / -0.012 [-0.016, -0.007] | ar-guard |
@@ -1536,6 +1536,12 @@ ran about 1.6x faster per token and the tokenizer rebuilds answers far better fr
 inference the two cost the same, since both run 12 levels. So the 15-level series (600M, 1B, 2B)
 stays valid as it is, run at 12 levels.
 
+Judge (`judge-lt`, same judge and settings as `judge-cross`, one on-demand L40S, about 30
+minutes, about $1; the instance ended itself): NCM preferred 0.32 [0.30, 0.34] against AR seed 0
+and 0.29 [0.28, 0.31] against AR seed 1, mean 0.31 (wins 11% / 8%, AR wins 47% / 52%, split 42% /
+40%; BERTScore NCM 0.11, AR 0.14 / 0.16; first-position lean 0.21). The 15-level model scored 0.33 /
+0.31 against the same two, mean 0.32: the judge also sees no difference.
+
 ### Second trim at level 4 (`gen-trim4`, finished 21:00 Central 2026-11-28, exit 0)
 
 Owner, 2026-11-28: "Add a second trim decision at a later level ... the whole goal of this is to
@@ -1577,6 +1583,11 @@ as often as it cuts them too short. The near-perfect held-out number does not ca
 filler it learned to spot in training is easier to tell from a real answer than the model's own
 continuation at generation time. It does trim 4% of the regions the fine levels would otherwise
 write (8.34 to 7.99 per answer).
+
+Judge (`judge-lt`, as for `gen-12lv` above), cut on: NCM preferred 0.32 [0.31, 0.34] against AR
+seed 0 and 0.31 [0.29, 0.32] against AR seed 1, mean 0.32 (wins 11% / 9%, AR wins 47% / 49%, split
+42% / 42%; BERTScore NCM 0.11, AR 0.14 / 0.16; first-position lean 0.20-0.21), the same as the
+model without the trim (0.33 / 0.31).
 
 ### End detector (`end-det`, finished 10:49 Central 2026-11-28, exit 0)
 
@@ -2130,16 +2141,14 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
 
 ## Next steps, in order (2026-11-28)
 
-1. Judge on the 12-level retrain and the second trim against both 1B AR seeds (`judge-lt`,
-   on-demand L40S, launched 21:27 Central 2026-11-28, about 1.5 hours and $3).
-2. Third data size (owner, 2026-11-28: "do everything"): `gen-full2b` and `ar-full2b`, the 1B
+1. Third data size (owner, 2026-11-28: "do everything"): `gen-full2b` and `ar-full2b`, the 1B
    recipe on 2B tokens of the same mix, one pass, 15 levels and the fine-15lv tokenizer so the
    points line up with 600M and 1B. Both on on-demand L40S (g6e.xlarge, about $1.86/h), launched
    23:37 Central 2026-11-27. NCM: data build, about 85 hours of pretraining, SFT seed 0, 1,500
    questions at 15 and 12 levels (cap 110 h, about $175 expected). AR: waits for the NCM job's
    data, then about 20 hours of pretraining and SFT seeds 0 and 1 (cap 72 h, about $55). The NCM's
    second SFT seed is a separate launch once its pretraining ends. Then judge.
-3. 10B tokens when the P quota allows (owner: "in the case we get more p instances, we can do like
+2. 10B tokens when the P quota allows (owner: "in the case we get more p instances, we can do like
    10B pretraining like we did with the gb300s"). The training code already runs data-parallel
    under torchrun (`smolncm/distributed.py`), as on the B300 node. Plan: one p4d.24xlarge (8x A100,
    96 P vCPUs; the request for 96 on demand has been open since 2026-11-27, the P Spot quota is 8),
@@ -2147,7 +2156,7 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
    estimate: about 40 hours for the NCM and 10 for the AR at about $22/h on demand, about
    $1,100-1,300 in all, and over the $300 daily alert while it runs. The global batch and learning
    rate for 8 GPUs come from the node run's recipe (`scripts/runbook.py`).
-4. Answer length, still NCM's main fault: neither a wider nor a fitted training mix helps
+3. Answer length, still NCM's main fault: neither a wider nor a fitted training mix helps
    (`gen-mix`, `gen-mix-l0`), and an end detector on the finished canvas loses 0.004 (`end-det`):
    the canvas carries no readable sign of the end. The owner's second trim at level 4 works but
    gains only +0.001 (`gen-trim4`): it fires on a fifth of answers and cuts too short nearly as
