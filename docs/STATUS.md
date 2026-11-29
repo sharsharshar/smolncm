@@ -1509,7 +1509,7 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
-### The AR on 2B tokens (`ar-full2b`, finished 04:30 Central 2026-11-29, exit 0): it loops
+### The AR on 2B tokens (`ar-full2b`, finished 04:30 Central 2026-11-29, exit 0): worse than at 1B, unexplained
 
 The 1B AR's recipe on the 2B tokens the NCM sees (`gen-full2b`'s documents), one pass, 488,280
 steps, then the large-batch SFT with seeds 0 and 1 and the 1,500 questions. One on-demand L40S,
@@ -1528,6 +1528,15 @@ result to put in the table until it is understood: `ar2b-guard` (launched 06:20 
 on-demand L40S, 3-hour cap, about $2) reruns both seeds with the mild repetition penalty (1.1) that
 was neutral on the 1B ARs. The data build was checked: each shard reads its own source file, so no
 document repeats across shards, and the AR's shards match the 1B build's sizes.
+
+`ar2b-guard` (finished 09:04 Central, 2.7 hours, about $5; the penalty made answers about 3x
+slower; the instance ended itself): with repetition penalty 1.1 the 2B ARs score 0.209 [0.202,
+0.216] / 0.207 [0.200, 0.214], +0.005 / +0.007 over plain greedy, and hit the limit on 29% instead
+of 39%. On the 931 questions where neither the guarded 2B AR (seed 0) nor the 1B AR (seed 0) runs
+to the limit, 0.251 against 0.287, at about the same length. So the loops are not the whole story:
+the 2B AR writes worse answers even where it stops, though both its losses are lower. Cause not
+found. `gen-full2b` (same documents) will tell whether the 2B data hurts both models or only the
+AR; until then the 2B AR stays out of the results table.
 
 ### The 12-level schedule retrained end to end (`gen-12lv`, finished 18:57 Central 2026-11-28, exit 0)
 
