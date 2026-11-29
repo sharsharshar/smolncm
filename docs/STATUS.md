@@ -8,10 +8,9 @@ and an LLM judge prefers the AR a little over two to one at both sizes (NCM pref
 1B and 0.30 at 600M, averaged over all four seed pairings). The AR's SFT seeds differ by up
 to 0.014 and the NCM's by at most 0.002, so single-seed gaps under about 0.015 are not to be
 trusted. NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
-open fault is where answers end, and neither a wider nor a fitted training mix fixes it, nor an
-end detector reading the finished canvas (that canvas carries no readable sign of the end).
-Running: a 12-level retrain, a second trim at level 4, and a third data size (2B tokens, both
-models). Every result below
+open fault is where answers end: neither a wider nor a fitted training mix fixes it, an end
+detector reading the finished canvas loses, and a second trim at level 4 gains only +0.001.
+Running: a third data size (2B tokens, both models). Every result below
 is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
 
 ### Results table for the paper
@@ -55,6 +54,7 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | training mix 40 / 45 / 15 up to 8 spare (uniform), BLANK kept | 60 / 25 / 15 up to 3, NCM 1B large | -0.006 [-0.009, -0.003] | gen-mix |
 | training mix half level 0's measured errors, half the old mix | 60 / 25 / 15 up to 3, NCM 1B large | -0.006 [-0.008, -0.003]; true length -0.006 [-0.010, -0.003] | gen-mix-l0 |
 | end detector cuts after the region it picks, 12 levels | no cut, NCM 1B large, 12 levels | -0.004 [-0.005, -0.003] | end-det |
+| second trim at level 4 (spare regions half another answer, half own sketch), 12 levels | no second trim, NCM 1B large, 12 levels | +0.001 [-0.002, +0.004]; the same model with the cut off +0.001 [-0.002, +0.003] | gen-trim4 |
 | true length given to level 0 (200 questions) | level 0's guess, NCM 1B small | +0.006 overall, +0.05 on one-region answers | len-oracle |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 1B seed 0) | no guard | -0.002 [-0.006, +0.003] / -0.031 [-0.036, -0.025] / -0.013 [-0.018, -0.009] | ar-guard |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 600M seed 0) | no guard | +0.001 [-0.003, +0.006] / -0.027 [-0.032, -0.021] / -0.012 [-0.016, -0.007] | ar-guard |
@@ -1508,7 +1508,7 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
-### Second trim at level 4 (`gen-trim4`, launched 12:40 Central 2026-11-28)
+### Second trim at level 4 (`gen-trim4`, finished 21:00 Central 2026-11-28, exit 0)
 
 Owner, 2026-11-28: "Add a second trim decision at a later level ... the whole goal of this is to
 do adaptive length, so this should work"; level 4, and for what the spare regions hold in SFT,
@@ -1523,9 +1523,32 @@ donor rule, and that levels 2-3 are not graded on the filler.
 
 The run is `gen-sft-big`'s SFT exactly (same 1B pretrained model, recipe and seed 0) plus the trim,
 so `eval-12`'s p70 run is the paired baseline; then the 1,500 questions at 12 levels with the cut
-on and off (same model, level 1's trim only). On-demand L40S, 14-hour cap, about 8 hours and
-$15-17 expected. Local checks: the unit suite (130 passed), and on the real pretrained model the
-level-4 head gains its BLANK row with the old rows kept, both fills run, and it generates.
+on and off (same model, level 1's trim only). On-demand L40S, 8.5 hours, about $16; the instance
+ended itself. The spare fill made SFT steps about 16% slower. Local checks before launch: the unit
+suite (130 passed), and on the real pretrained model the level-4 head gains its BLANK row with the
+old rows kept, both fills run, and it generates.
+
+In SFT's own held-out check (teacher-forced, spare regions filled as in training) level 4 cuts
+98-100% of spare regions and wrongly cuts 0.2% of real ones. On the 1,500 questions:
+
+| 12 levels, level 0 at 0.7 | ROUGE-L | regions exact | too short | too long | trim fired | regions cut by it |
+|---|---|---|---|---|---|---|
+| `gen-sft-big` (eval-12 p70) | 0.242 | 23.3% | 25.7% | 51.0% | | |
+| trim model, cut off | 0.243 | 23.5% | 26.5% | 50.0% | | |
+| trim model, cut on | 0.244 | 23.7% | 32.5% | 43.9% | 20.7% | 0.35 per answer |
+
+Paired: cut on against `gen-sft-big` +0.001 [-0.002, +0.004]; cut off against `gen-sft-big`
++0.001 [-0.002, +0.003]; cut on against cut off +0.001 [+0.000, +0.001]. One-region answers 0.356
+to 0.371 with the cut on. Of the 311 answers the cut changes, 160 get better and 124 worse (mean
++0.003); 198 of them were too long before, and 145 end up too short after.
+
+In words: the second trim works as a mechanism and costs nothing (training with it leaves the
+uncut answers as good as before), but it barely moves the score. It fires on one answer in five
+and takes off about a third of a region on average, cutting long answers to the right size about
+as often as it cuts them too short. The near-perfect held-out number does not carry over: the
+filler it learned to spot in training is easier to tell from a real answer than the model's own
+continuation at generation time. It does trim 4% of the regions the fine levels would otherwise
+write (8.34 to 7.99 per answer).
 
 ### End detector (`end-det`, finished 10:49 Central 2026-11-28, exit 0)
 
@@ -2099,9 +2122,9 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
    rate for 8 GPUs come from the node run's recipe (`scripts/runbook.py`).
 4. Answer length, still NCM's main fault: neither a wider nor a fitted training mix helps
    (`gen-mix`, `gen-mix-l0`), and an end detector on the finished canvas loses 0.004 (`end-det`):
-   the canvas carries no readable sign of the end. The owner picked a second trim at level 4,
-   trained to cut spare regions that hold real-looking text (`gen-trim4`, running, due about 9 pm
-   Central 2026-11-28). The most any length fix can gain is +0.013 (true length, 12 levels).
+   the canvas carries no readable sign of the end. The owner's second trim at level 4 works but
+   gains only +0.001 (`gen-trim4`): it fires on a fifth of answers and cuts too short nearly as
+   often as it fixes a long one. The most any length fix can gain is +0.013 (true length, 12 levels).
 
 ## Decisions waiting on the owner (2026-11-28)
 
