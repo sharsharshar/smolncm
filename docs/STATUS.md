@@ -1509,6 +1509,26 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
+### The AR on 2B tokens (`ar-full2b`, finished 04:30 Central 2026-11-29, exit 0): it loops
+
+The 1B AR's recipe on the 2B tokens the NCM sees (`gen-full2b`'s documents), one pass, 488,280
+steps, then the large-batch SFT with seeds 0 and 1 and the 1,500 questions. One on-demand L40S,
+28.9 hours, about $54; the instance ended itself. The commands match the 1B ARs' exactly.
+
+| AR, large-batch SFT | pretraining val loss | SFT val loss | ROUGE-L [95%] | hits 512 limit | repeated bigrams | length |
+|---|---|---|---|---|---|---|
+| 1B, seed 0 / 1 | 3.050 | 1.337 (seed 0) | 0.248 / 0.262 | 18% / 20% | 40% / 42% | 0.90x / 0.95x |
+| 2B, seed 0 / 1 | 2.996 | 1.315 (seed 0) | 0.204 [0.196, 0.211] / 0.200 [0.193, 0.208] | 39% / 38% | 53% / 53% | 1.17x / 1.23x |
+
+Seed mean 2B minus 1B: -0.053 [-0.058, -0.048]. On 429 questions the 2B AR (seed 0) runs to the
+limit where the 1B one stops, in greedy loops ("on a [product] on a [product] ...", "you would say
+that you would say that ..."). In words: by its losses the 2B AR is the better model, but its
+greedy answers fall into loops twice as often, on both seeds, so it scores far worse. Not a
+result to put in the table until it is understood: `ar2b-guard` (launched 06:20 Central, one
+on-demand L40S, 3-hour cap, about $2) reruns both seeds with the mild repetition penalty (1.1) that
+was neutral on the 1B ARs. The data build was checked: each shard reads its own source file, so no
+document repeats across shards, and the AR's shards match the 1B build's sizes.
+
 ### The 12-level schedule retrained end to end (`gen-12lv`, finished 18:57 Central 2026-11-28, exit 0)
 
 Owner, 2026-11-27: "let's stop at 12 levels for now and queue retraining". Tokenizer (fine-15lv's
