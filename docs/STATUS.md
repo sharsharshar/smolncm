@@ -1,4 +1,4 @@
-# Status (updated 2026-11-28)
+# Status (updated 2026-11-29)
 
 ## Where things stand (2026-11-27)
 
@@ -9,8 +9,11 @@ and an LLM judge prefers the AR a little over two to one at both sizes (NCM pref
 to 0.014 and the NCM's by at most 0.002, so single-seed gaps under about 0.015 are not to be
 trusted. NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
 open fault is where answers end: neither a wider nor a fitted training mix fixes it, an end
-detector reading the finished canvas loses, and a second trim at level 4 gains only +0.001.
-Running: a third data size (2B tokens, both models). Every result below
+detector reading the finished canvas loses, and a second trim at level 4 gains only +0.001 (the
+owner has settled length as a disclosed fault). Where the gap arises (`gap-diag`): NCM's text is
+about five times less predictable to an outside model than the references, the damage is made at
+the fine levels and not by the plan, and the AR's looping answers (a third of questions) hide a
+0.036 gap on the rest. Running: a third data size (2B tokens, NCM). Every result below
 is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
 
 ### Results table for the paper
@@ -1509,6 +1512,90 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
+### Where the gap to the AR arises (`gap-diag`, finished 21:18 Central 2026-11-29, exit 0)
+
+Owner, 2026-11-29: 12-level training and length are settled; "do some research and see how to
+figure out where to close the gap and get comparable performance to the AR". Free analysis of the
+saved 1B answers first, then one job (on-demand g6e.2xlarge, no g6e.xlarge free, 45 minutes, about
+$2; the instance ended itself) with two new diagnostics (620bbcd): `benchmark.py --oracle-levels K`
+gives the first K levels the reference's own codes and lets the model write the rest, and
+`scripts/gen_perplexity.py` scores answers by perplexity under GPT-2 large, the NCM paper's fluency
+metric.
+
+From the saved answers (1B, large-batch SFT, NCM at 12 levels, AR seeds 0 and 1):
+
+| questions | n | NCM | NCM, true length | NCM, best of 32 | AR mean | AR - NCM |
+|---|---|---|---|---|---|---|
+| neither AR seed runs to the 512 limit | 1,036 | 0.252 | 0.265 | 0.272 | 0.287 | +0.036 |
+| at least one AR seed runs to the limit | 464 | 0.222 | 0.232 | 0.236 | 0.183 | -0.039 |
+| all | 1,500 | 0.242 | 0.255 | 0.261 | 0.255 | +0.013 |
+
+The judge (seed 0 pair, 15 levels): NCM preferred 0.50 on the 271 questions where that AR runs to
+the limit and 0.29 on the 1,229 where it stops. Precision and recall (seed 0 pair): NCM 0.25 / 0.26,
+AR 0.32 / 0.25. The judge's preference does not follow NCM's own doubled-word rate (correlation
++0.06) but follows the AR's looping (+0.47 with its repeated 3-grams).
+
+Fluency, perplexity under GPT-2 large (mean over answers; lower is more predictable text):
+
+| answers | perplexity | | answers | perplexity |
+|---|---|---|---|---|
+| references | 9.6 | | NCM, level 0's guess | 46.6 |
+| AR 1B seed 0 / 1 | 5.9 / 5.7 | | NCM, true length | 49.5 |
+| AR 2B seed 0 | 4.6 | | NCM, best of 32 | 36.9 |
+| NCM 12-level retrain | 43.6 | | NCM, second trim | 47.7 |
+
+True codes for the first K levels (true length too), the model's own picks for the rest:
+
+| true levels K | positions given, of 172 per region | ROUGE-L | doubled words | perplexity |
+|---|---|---|---|---|
+| 0 | 0 | 0.255 | 5.9% | 49.5 |
+| 1 / 2 / 3 / 4 | 1 / 3 / 6 / 10 | 0.296 / 0.351 / 0.419 / 0.494 | 5.7% / 5.5% / 5.0% / 4.4% | 47.9 / 51.2 / 53.5 / 54.6 |
+| 6 | 24 | 0.682 | 3.1% | 41.6 |
+| 8 | 52 | 0.856 | 1.2% | 22.7 |
+| 10 | 108 | 0.950 | 0.4% | 14.8 |
+| 11 | 140 | 0.980 | 0.3% | 12.1 |
+
+In words:
+- The 0.013 average hides two opposite cases. Where the AR stops properly it leads by 0.036 and the
+  judge prefers it 0.71; where it loops NCM leads by 0.039. The AR's loops are a third of the
+  questions, so they flatter NCM's headline gap.
+- NCM's text is about five times less predictable than the references and eight times less than
+  the AR's (the AR's greedy text is more predictable than human text, and loops are more so: this
+  metric measures fluency, not quality). Best of 32 only gets to 36.9. This is what the judge sees:
+  right topic and shape, broken phrases.
+- The broken text is made at the fine levels, not by the plan. With the true plan for levels 1-4
+  the content is far better (0.494) but the text is no more fluent (54.6). Fluency only returns
+  when the true codes cover the levels with 12 or more positions per region. Levels 5 to 12, where
+  many positions are picked at once without seeing each other, each add damage: the classic
+  weakness of parallel text generation (2601.15593 finds the same in eight masked-diffusion models).
+- ROUGE-L is already at the AR's mean with the true length (0.255) or best of 32 (0.261); the
+  judge gap is the one that is far, and it is a fluency gap.
+- More pretraining text alone has not moved NCM (0.239 at 600M, 0.242 at 1B).
+
+Options, most promising first (all owner's calls; costs are estimates):
+1. A small causal decoder for the last step: the tokenizer's one-layer parallel decoder is replaced
+   by a few-layer left-to-right one that reads the canvas after level 8 or so. Removes the
+   independent picks exactly where the damage is made; the generator's first levels are reused as
+   they are, so only a decoder trains (about $10-20). Costs speed (a guess: 20x at batch 1 falls to
+   roughly 5x) and changes the claim to "parallel plan, light sequential renderer". Prior art:
+   PLANNER, STAR-LDM (2602.20528), the upstream repo's open PR #7.
+2. SFT on the AR's own answers (distillation), the standard remedy for this weakness in parallel
+   translation models (Zhou et al. 1911.02727); evidence outside translation is mixed (ACL 2021,
+   2021.acl-long.467). No change to the model or its speed; NCM then depends on an AR teacher, to
+   disclose. About $35-50 (AR answers for the SFT questions, loops filtered, then one SFT).
+3. Pick among NCM candidates by an AR's likelihood, with or instead of agreement (noisy parallel
+   decoding): training-free, the scoring is one parallel pass per candidate. About $8. Likely a
+   partial gain, since every candidate is broken in the same way (best of 32 by agreement: 36.9).
+4. Training the fine levels on the model's own picks (rollout, as SAR and Infinity's
+   self-correction do for images): uncertain here, since a true plan did not make the text fluent,
+   and corrective targets did nothing in the early small test.
+5. A gentler top of the schedule (the reference grows by at most 20% per level near the end, ours
+   by 33-50%, then repeats 32): needs the tokenizer and generator retrained (about $55), and
+   two-step levels, which add the same kind of conditioning, lost 0.009.
+
+Also to decide: how the AR's loops are treated in the comparison (a third of questions at 1B, more
+at 2B), since they move the headline gap more than any NCM change so far.
+
 ### The AR on 2B tokens (`ar-full2b`, finished 04:30 Central 2026-11-29, exit 0): worse than at 1B, unexplained
 
 The 1B AR's recipe on the 2B tokens the NCM sees (`gen-full2b`'s documents), one pass, 488,280
@@ -2190,23 +2277,25 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
    the canvas carries no readable sign of the end. The owner's second trim at level 4 works but
    gains only +0.001 (`gen-trim4`): it fires on a fifth of answers and cuts too short nearly as
    often as it fixes a long one. The most any length fix can gain is +0.013 (true length, 12 levels).
+   Settled by the owner 2026-11-29: left as a disclosed fault.
+4. Closing the gap to the AR: the diagnosis is in (`gap-diag`); the fix is the owner's pick from
+   the options listed there.
 
-## Decisions waiting on the owner (2026-11-28)
+## Decisions waiting on the owner (2026-11-29)
 
-- Whether 12-level training becomes the standard (`gen-12lv`): same quality as 15 levels stopped at
-  12 (-0.003 [-0.006, +0.001]), cheaper to train. My suggestion: keep the 15-level series for the
-  paper, run at 12 levels, and report the 12-level retrain as the ablation; train 12 levels only for
-  runs that start fresh (such as 10B), where it saves time.
-- Length after the second trim (+0.001, `gen-trim4`): try a variant of it (for example spare
-  regions always filled with the model's own sketch, closer to generation), try an end token in the
-  text, or leave length as a disclosed fault worth at most +0.013.
+- Which fix for the broken fine-level text to try first (`gap-diag` section): a small causal
+  decoder, SFT on the AR's answers, picking candidates by AR likelihood, rollout training, or a
+  gentler schedule top. My suggestion: the causal decoder and the distillation SFT, in that order,
+  since they attack the cause and both are cheap to test.
+- How to treat the AR's looping answers in the headline comparison.
 - The P Spot quota is 8 vCPUs; a request for 96 would allow a Spot p4d (about $15/h against about
   $22/h on demand). The cloud key cannot file quota requests, so it has to come from the laptop
   profile.
 
 Settled since 2026-11-16 (kept for the record): one coarse code per 32-token region, yes; benchmark
 on both ROUGE-L and an LLM judge, yes; 131,072-token SFT batches are the standard; 12 levels at
-inference.
+inference; 2026-11-29: the 15-level series stays for the paper, run at 12 levels, with the 12-level
+retrain as an ablation and 12-level training only for runs that start fresh; length stays as is.
 
 ## Literature update (2026-11-27)
 
