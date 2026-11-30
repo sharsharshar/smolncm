@@ -1,4 +1,4 @@
-# Status (updated 2026-11-29)
+# Status (updated 2026-11-30)
 
 ## Where things stand (2026-11-27)
 
@@ -13,7 +13,9 @@ detector reading the finished canvas loses, and a second trim at level 4 gains o
 owner has settled length as a disclosed fault). Where the gap arises (`gap-diag`): NCM's text is
 about five times less predictable to an outside model than the references, the damage is made at
 the fine levels and not by the plan, and the AR's looping answers (a third of questions) hide a
-0.036 gap on the rest. Running: a third data size (2B tokens, NCM). Every result below
+0.036 gap on the rest. A small left-to-right decoder for the words (`causal-dec`) does not close
+it: it buys fluency only by losing content, and the judge likes its answers less than the plain
+NCM's. Running: a third data size (2B tokens, NCM). Every result below
 is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
 
 ### Results table for the paper
@@ -59,6 +61,7 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | end detector cuts after the region it picks, 12 levels | no cut, NCM 1B large, 12 levels | -0.004 [-0.005, -0.003] | end-det |
 | 12-level schedule retrained end to end (tokenizer and generator, 1B tokens) | 15 levels stopped at 12, NCM 1B large | -0.003 [-0.006, +0.001]; vs the AR seed mean 0.015 [0.009, 0.021] against 0.013 [0.007, 0.019]; judge vs the ARs 0.31 against 0.32 | gen-12lv, judge-lt |
 | second trim at level 4 (spare regions half another answer, half own sketch), 12 levels | no second trim, NCM 1B large, 12 levels | +0.001 [-0.002, +0.004]; the same model with the cut off +0.001 [-0.002, +0.003]; judge vs the ARs 0.32 against 0.32 | gen-trim4, judge-lt |
+| causal decoder writes the words from the canvas after 12 / 10 / 8 / 6 / 4 levels (27.9M parameters, 3.2-3.6x slower answers) | parallel decoder, NCM 1B large, 12 levels | -0.001 / -0.006 / -0.016 / -0.024 / -0.033; judge vs the AR seeds 0.29 / 0.28 from level 8 and 0.26 / 0.24 from level 4, against 0.33 / 0.31 | causal-dec, judge-cd |
 | true length given to level 0 (200 questions) | level 0's guess, NCM 1B small | +0.006 overall, +0.05 on one-region answers | len-oracle |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 1B seed 0) | no guard | -0.002 [-0.006, +0.003] / -0.031 [-0.036, -0.025] / -0.013 [-0.018, -0.009] | ar-guard |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 600M seed 0) | no guard | +0.001 [-0.003, +0.006] / -0.027 [-0.032, -0.021] / -0.012 [-0.016, -0.007] | ar-guard |
@@ -1512,6 +1515,90 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
+### A causal decoder for the words (`causal-dec`, finished 01:03 Central 2026-11-30, exit 0): fluency or content, not both
+
+Owner, 2026-11-29, on the options in the `gap-diag` section below: "i dont like these solutions--
+all of them involve either doing a speed decrease or relying on an AR for distilling. maybe try 1".
+Option 1 was built as a test that leaves the generator and tokenizer untouched (aea871a):
+`smolncm/tokenizer/causal_decoder.py` and `scripts/train_causal_decoder.py`. The generator stops
+after K levels; a small left-to-right decoder then writes the answer word by word, reading the
+whole K-level canvas through one parallel layer and its own earlier words through four causal
+layers (width 384, 27.9M parameters, greedy, cached). It trained on the frozen tokenizer's true
+canvases, each row cut at a random level, for 15,000 steps of 32,768 tokens (492M tokens, final
+loss 1.41). One on-demand g6e.2xlarge (no g6e.xlarge free), about 3.4 hours, about $7.50; the
+judge afterwards (`judge-cd`, finished 03:37 Central) on one on-demand A10G, 1.5 hours, about
+$1.60. Both instances ended themselves.
+
+The check stated beforehand: with the generator stopped at K = 4, 6, 8, 10 and 12, does perplexity
+fall toward the references' 9.6 without ROUGE-L dropping below 0.242? It does not, at any K.
+
+The decoder alone, on true canvases (held-out rows, next-word accuracy): 44.8% from level 4,
+61.0% from 6, 78.3% from 8, 90.3% from 10, 99.3% from 12.
+
+On the 1,500 questions (1B NCM, large-batch SFT seed 0, level 0 at percentile 0.7):
+
+| words written by | ROUGE-L | change vs plain, paired [95%] | perplexity | doubled words | AR mean - this |
+|---|---|---|---|---|---|
+| parallel decoder, 12 levels (plain NCM) | 0.242 | | 46.6 | 5.9% | +0.013 |
+| causal decoder from level 12 | 0.242 | -0.001 [-0.001, -0.000] | 43.8 | 5.5% | +0.013 |
+| causal decoder from level 10 | 0.236 | -0.006 [-0.008, -0.005] | 37.8 | 6.6% | +0.019 |
+| causal decoder from level 8 | 0.227 | -0.016 [-0.018, -0.014] | 27.8 | 5.4% | +0.028 |
+| causal decoder from level 6 | 0.219 | -0.024 [-0.027, -0.021] | 16.7 | 3.7% | +0.037 |
+| causal decoder from level 4 | 0.210 | -0.033 [-0.037, -0.029] | 11.2 | 3.0% | +0.045 |
+
+On the 1,036 questions where neither AR seed loops: 0.212 from level 4, 0.234 from level 8, 0.251
+from level 12, against the plain NCM's 0.252 and the AR's 0.287.
+
+The judge (same judge and settings as `judge-cross`; NCM seed 0 at 12 levels):
+
+| pair | first preferred [95%] | first wins | second wins | split | BERTScore first / second |
+|---|---|---|---|---|---|
+| from level 4 vs AR 1B seed 0 | 0.26 [0.24, 0.27] | 8% | 57% | 35% | 0.07 / 0.14 |
+| from level 4 vs AR 1B seed 1 | 0.24 [0.23, 0.26] | 7% | 59% | 34% | 0.07 / 0.16 |
+| from level 8 vs AR 1B seed 0 | 0.29 [0.28, 0.31] | 10% | 52% | 38% | 0.06 / 0.14 |
+| from level 8 vs AR 1B seed 1 | 0.28 [0.26, 0.29] | 8% | 53% | 39% | 0.06 / 0.16 |
+| from level 4 vs plain NCM | 0.41 [0.40, 0.43] | 13% | 30% | 57% | 0.07 / 0.10 |
+
+The plain NCM against the same AR seeds is preferred 0.33 and 0.31 (at 15 levels, `judge-big`,
+`judge-cross`). By whether the AR answer runs to the 512 limit (seed 0 pair): from level 4, 0.43
+where it loops and 0.22 where it stops; from level 8, 0.47 and 0.25; plain NCM 0.50 and 0.29.
+First-position lean 0.15-0.18.
+
+Speed, 200 questions at batch 1 on an idle L40S, trained weights, seconds per answer:
+
+| model | seconds per answer | passes | AR time / this |
+|---|---|---|---|
+| AR 1B | 6.07 | | 1 |
+| plain NCM, 12 levels | 0.34 | 13 | 17.7x |
+| NCM 8 levels + causal decoder | 1.08 | 252 | 5.6x |
+| NCM 12 levels + causal decoder | 1.22 | | 5.0x |
+
+In words:
+- From a late canvas the decoder transcribes what it is given, broken phrases included: nothing
+  changes. From an early canvas it writes text nearly as predictable as human text, but the canvas
+  no longer pins down the words, so it fills in details of its own and the answers match the
+  references less. Every step toward fluency costs content, and no K gives both.
+- The judge does not reward the fluent text. It prefers the level-4 answers less than the plain
+  NCM's against both AR seeds (0.26 / 0.24 against 0.33 / 0.31), and head to head it picks the
+  plain NCM more than twice as often as the level-4 answer (30% to 13%). Level 8 sits between.
+  This holds both where the AR loops and where it stops. So fluency by itself was not what the
+  judge was missing; it wants the right content written well, and this decoder trades one for
+  the other.
+- Speed: the decoder makes answers about 3.2 times slower than the plain NCM. The NCM with it is
+  still 5.6 times faster than the AR, against 17.7 for the plain NCM.
+- About 1% of answers (0.8-1.5% by K) come out under half the plain answer's length, because the
+  decoder writes an early end ("Hi Michael, I hope you're well." and stop). On those ROUGE-L is
+  0.10-0.15 against the plain NCM's 0.19-0.31. Too few to explain the loss.
+- The likely reason, not tested: the decoder only ever saw true canvases. The generator's own
+  fine levels are off in ways it never trained on, so from a late canvas it copies the errors and
+  from an early one it has too little to go on. A decoder trained on the generator's own canvases
+  with the true words as targets would be asked to repair rather than transcribe; that is a new
+  design choice and has not been started.
+
+Not done: one decoder size, one training length, greedy only; no decoder trained on the
+generator's canvases; the judge ran on levels 4 and 8 only and on NCM seed 0 only; the plain-NCM
+judge numbers quoted are at 15 levels, the decoder's at 12 or fewer.
+
 ### Where the gap to the AR arises (`gap-diag`, finished 21:18 Central 2026-11-29, exit 0)
 
 Owner, 2026-11-29: 12-level training and length are settled; "do some research and see how to
@@ -1578,7 +1665,8 @@ Options, most promising first (all owner's calls; costs are estimates):
    independent picks exactly where the damage is made; the generator's first levels are reused as
    they are, so only a decoder trains (about $10-20). Costs speed (a guess: 20x at batch 1 falls to
    roughly 5x) and changes the claim to "parallel plan, light sequential renderer". Prior art:
-   PLANNER, STAR-LDM (2602.20528), the upstream repo's open PR #7.
+   PLANNER, STAR-LDM (2602.20528), the upstream repo's open PR #7. Tested 2026-11-30
+   (`causal-dec`, section above): trades content for fluency, the judge prefers the plain NCM.
 2. SFT on the AR's own answers (distillation), the standard remedy for this weakness in parallel
    translation models (Zhou et al. 1911.02727); evidence outside translation is mixed (ACL 2021,
    2021.acl-long.467). No change to the model or its speed; NCM then depends on an AR teacher, to
@@ -2278,15 +2366,18 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
    gains only +0.001 (`gen-trim4`): it fires on a fifth of answers and cuts too short nearly as
    often as it fixes a long one. The most any length fix can gain is +0.013 (true length, 12 levels).
    Settled by the owner 2026-11-29: left as a disclosed fault.
-4. Closing the gap to the AR: the diagnosis is in (`gap-diag`); the fix is the owner's pick from
-   the options listed there.
+4. Closing the gap to the AR: the diagnosis is in (`gap-diag`). The owner's first pick, a causal
+   decoder trained on true canvases, does not close it (`causal-dec`); the next attempt is the
+   owner's call.
 
-## Decisions waiting on the owner (2026-11-29)
+## Decisions waiting on the owner (2026-11-30)
 
-- Which fix for the broken fine-level text to try first (`gap-diag` section): a small causal
-  decoder, SFT on the AR's answers, picking candidates by AR likelihood, rollout training, or a
-  gentler schedule top. My suggestion: the causal decoder and the distillation SFT, in that order,
-  since they attack the cause and both are cheap to test.
+- What to try next for the broken fine-level text, now that the causal decoder on true canvases
+  has failed (`causal-dec`). The owner wants no speed loss and no AR teacher, which rules out the
+  decoder family (3.2x slower), distillation and AR reranking. Left from the `gap-diag` list:
+  rollout training of the fine levels and a gentler schedule top, both uncertain. One variant of
+  the decoder is untested (trained on the generator's own canvases so it repairs them), but it
+  keeps the speed cost.
 - How to treat the AR's looping answers in the headline comparison.
 - The P Spot quota is 8 vCPUs; a request for 96 would allow a Spot p4d (about $15/h against about
   $22/h on demand). The cloud key cannot file quota requests, so it has to come from the laptop
