@@ -86,6 +86,7 @@ tokenizer (each needs a retrain, run small):
 - region size: 16 / **32** / 64
 - schedule: **1-2-3-4-6-8-12-16-24-32 + 5 more at 32** / the same + 2 more at 32 (12 levels, tokenizer and generator retrained) / 1-2-8-32 + 5 more at 32 / 1-2-8-32 / finer (20 levels)
 - decoder depth: **1** / 4 layers
+- how the words get written ("maybe try 1"): **all tokens at once from the finished canvas** / a small left-to-right decoder (4 layers, plus 1 that reads the whole canvas once) writes them one at a time from the canvas after level k, trained on the frozen tokenizer's canvases cut at a random level. costs speed, so k and the decoder's size are the things to sweep
 - nested dropout share: **50%**
 - dead-code threshold and restart rule: **weighted** / split the busiest
 - shrink/expand: average + copy / **area average + linear interpolation, kept within regions**

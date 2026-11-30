@@ -78,6 +78,9 @@ def main() -> None:
                         help="NCM: run only the first N levels and decode from there (a shorter schedule, untrained)")
     parser.add_argument("--end-detector", type=Path, default=None,
                         help="NCM: cut each answer after the region this end detector picks (scripts/end_detector.py)")
+    parser.add_argument("--causal-decoder", type=Path, default=None,
+                        help="NCM: write the words with this left-to-right decoder (scripts/train_causal_decoder.py) "
+                             "from the canvas after --levels levels, in place of the tokenizer's own decoder")
     parser.add_argument("--no-second-trim", action="store_true",
                         help="NCM with a trim level: switch its cut off (the same model, only level 1 trims)")
     parser.add_argument("--pad-stop", choices=("sample", "map"), default="sample",
@@ -143,6 +146,10 @@ def main() -> None:
         from smolncm.generator.end_detector import load_end_detector
 
         picker["end_detector"] = load_end_detector(args.end_detector, args.device)
+    if args.causal_decoder is not None:
+        from smolncm.tokenizer.causal_decoder import load_causal_decoder
+
+        picker["causal_decoder"] = load_causal_decoder(args.causal_decoder, args.device)
     for prompt, _ in questions[: args.warmup]:
         if "ncm" in models:
             ncm_answer(ncm, tokenizer, prompt, GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=0, **picker), args.device)
@@ -168,7 +175,8 @@ def main() -> None:
             if "ncm" in models:
                 gen, seconds = ncm_answer(ncm, tokenizer, prompt, settings, args.device)
                 ncm_text = text.decode(gen.tokens)
-                pair.append(Answer("ncm", qid, ncm_text, len(reference), len(gen.tokens), seconds, gen.generator_passes,
+                pair.append(Answer("ncm", qid, ncm_text, len(reference), len(gen.tokens), seconds,
+                                   gen.generator_passes + gen.decoder_steps,
                                    rouge_l(ncm_text, ref_text), gen.regions, gen.level0_regions, gen.more_fired,
                                    late_trimmed=gen.late_trimmed))
             if ar is not None:

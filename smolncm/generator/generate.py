@@ -67,6 +67,9 @@ class GenerationSettings:
     # the reference padded to whole regions). Generation starts after them, on a canvas of the true
     # size, so the score shows how much of the answer is decided by the levels that were given.
     oracle_ids: tuple[Tensor, ...] = ()
+    # A left-to-right decoder (smolncm/tokenizer/causal_decoder.py) writes the words from the canvas
+    # in place of the tokenizer's all-at-once decoder; with `levels` it finishes an earlier canvas.
+    causal_decoder: object | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +81,7 @@ class Generation:
     generator_passes: int
     end_features: Tensor | None = None  # (kept regions, dim): the last pass averaged per region
     late_trimmed: int = 0  # regions the trim level cut after level 1 kept them
+    decoder_steps: int = 0  # one-token steps a causal decoder took (0 with the tokenizer's own decoder)
 
 
 @torch.no_grad()
@@ -222,12 +226,17 @@ def _generate_one(
         if codes is not None:
             codes.append(soft_codes(logits, quantizer.codebook(level), settings.soft_temperature)[None])
 
-    word_logits = tokenizer.decode(ids) if codes is None else tokenizer.decoder(quantizer.canvas_from_codes(codes))
-    if settings.frequency_penalty > 0 or settings.adjacency_penalty:
-        tokens = penalized_argmax(word_logits[0], settings.frequency_penalty, settings.frequency_deficit,
-                                  settings.adjacency_penalty, settings.frequency_allowance, config.pad_id).tolist()
+    decoder_steps = 0
+    if settings.causal_decoder is not None:
+        tokens = settings.causal_decoder.write(quantizer.canvas_from_ids(ids))
+        decoder_steps = min(len(tokens), tokens.index(config.pad_id) + 1) if config.pad_id in tokens else len(tokens)
     else:
-        tokens = word_logits.argmax(dim=-1)[0].tolist()
+        word_logits = tokenizer.decode(ids) if codes is None else tokenizer.decoder(quantizer.canvas_from_codes(codes))
+        if settings.frequency_penalty > 0 or settings.adjacency_penalty:
+            tokens = penalized_argmax(word_logits[0], settings.frequency_penalty, settings.frequency_deficit,
+                                      settings.adjacency_penalty, settings.frequency_allowance, config.pad_id).tolist()
+        else:
+            tokens = word_logits.argmax(dim=-1)[0].tolist()
     features = None
     if settings.end_detector is not None or settings.keep_end_features:
         from smolncm.generator.end_detector import region_means
@@ -241,7 +250,8 @@ def _generate_one(
     if config.pad_regions:
         regions = max(1, -(-end // config.region_size))  # the canvas is never trimmed; count what holds text
     return Generation(tokens[:end], asked, regions, more_fired, passes,
-                      end_features=features if settings.keep_end_features else None, late_trimmed=late_trimmed)
+                      end_features=features if settings.keep_end_features else None, late_trimmed=late_trimmed,
+                      decoder_steps=decoder_steps)
 
 
 def default_temperatures(levels: int) -> tuple[float, ...]:
