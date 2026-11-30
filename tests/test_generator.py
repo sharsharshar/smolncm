@@ -934,3 +934,23 @@ def test_a_checkpoint_without_the_trim_gets_a_fresh_blank_row(tiny_generator_con
     head = grown.level_heads[2].weight
     assert head.shape[0] == tiny_generator_config.codebook_sizes[2] + 1
     assert torch.equal(head[:-1], plain.level_heads[2].weight)
+
+
+def test_oracle_levels_start_generation_from_the_true_codes(tiny_generator_config, tokenizer):
+    from dataclasses import replace
+
+    config = tiny_generator_config
+    torch.manual_seed(0)
+    model = NCMGenerator(config).eval()
+    answer = padded_answers(tokenizer.config, batch=1, regions=3, seed=5)
+    true = tokenizer.encode(answer)
+    end = answer[0].tolist().index(config.pad_id) if config.pad_id in answer[0] else answer.shape[1]
+    # Every level given: nothing is generated and the tokenizer's own rebuild comes back.
+    full = generate(model, tokenizer, [3, 4], replace(GREEDY, oracle_ids=tuple(true)))
+    rebuilt = tokenizer.decode(list(true)).argmax(-1)[0].tolist()
+    assert full.generator_passes == 0 and full.regions == 3
+    assert full.tokens == (rebuilt[: rebuilt.index(config.pad_id)] if config.pad_id in rebuilt else rebuilt)
+    # Two levels given: level 0 and levels 1-2 are skipped, the rest are the model's.
+    part = generate(model, tokenizer, [3, 4], replace(GREEDY, oracle_ids=tuple(true[:2])))
+    assert part.generator_passes == config.num_levels - 2 and part.regions == 3 and part.more_fired == 0
+    assert len(part.tokens) <= 3 * config.region_size and end <= 3 * config.region_size

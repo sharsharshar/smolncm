@@ -10,7 +10,7 @@ reference answer's length in regions.
 import argparse
 import json
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
@@ -68,6 +68,9 @@ def main() -> None:
     parser.add_argument("--oracle-length", action="store_true",
                         help="NCM: replace level 0 with the reference's true region count (MORE off), to measure "
                              "what a perfect length guess is worth")
+    parser.add_argument("--oracle-levels", type=int, default=0,
+                        help="NCM diagnostic: give the first K levels the reference's own codes (and so its true "
+                             "length) and generate only the rest, to see which levels decide the answer")
     parser.add_argument("--by-region", action="store_true",
                         help="NCM: write one region at a time (region-autoregressive baseline, trained on "
                              "scripts/prepare_region_ar.py data)")
@@ -156,6 +159,11 @@ def main() -> None:
             settings = GenerationSettings(percentile=args.percentile, temperatures=temperatures, guidance=args.guidance, candidates=args.candidates, seed=qid, **picker)
             if args.oracle_length:
                 settings = oracle_settings(settings, len(reference), region, ncm.config.max_regions)
+            if args.oracle_levels:
+                # The reference padded to whole regions, encoded as in training.
+                padded = reference + [pad_id] * (regions_needed(len(reference), region) * region - len(reference))
+                true = tokenizer.encode(torch.tensor([padded], device=args.device))
+                settings = replace(settings, oracle_ids=tuple(true[: args.oracle_levels]))
             pair = []
             if "ncm" in models:
                 gen, seconds = ncm_answer(ncm, tokenizer, prompt, settings, args.device)

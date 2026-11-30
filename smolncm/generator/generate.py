@@ -63,6 +63,10 @@ class GenerationSettings:
     keep_end_features: bool = False
     # Models with a trim level: let it cut (off: the same model with only level 1's trim).
     second_trim: bool = True
+    # Diagnostic: true codes for the first levels, one (1, n) tensor each (the tokenizer's encoding of
+    # the reference padded to whole regions). Generation starts after them, on a canvas of the true
+    # size, so the score shows how much of the answer is decided by the levels that were given.
+    oracle_ids: tuple[Tensor, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -154,36 +158,41 @@ def _generate_one(
     run = _Runner(model, prompt, prompt_len, settings.use_cache, settings.guidance)
     passes = 0
 
-    if settings.regions_override is not None:
-        regions = settings.regions_override
-    else:
-        probs = run([], with_level0=True).level0_logits.softmax(dim=-1)[0]
-        regions, passes = percentile_regions(probs, settings.percentile), passes + 1
-    asked = regions
-
-    more_fired = 0
-    while True:
-        allow_more = more_fired < settings.max_more and regions < config.max_regions
-        (level1, level1_logits), passes = _sketch(run, config, regions, allow_more, settings, rng), passes + run.cost
-        if allow_more and int(level1[-1]) == config.more_id:
-            regions, more_fired = min(config.max_regions, regions + settings.more_growth), more_fired + 1
-            continue
-        break
-    if config.pad_regions and settings.pad_stop == "map":
-        pad_code = int(tokenizer.encode(torch.full((1, config.region_size), config.pad_id, device=device))[0][0, 0])
-        level1 = map_stop_picks(level1_logits, pad_code, config.schedule[0], settings.temperatures[0], rng,
-                                banned=(config.blank_id, config.more_id))
-    blank = (level1 == config.blank_id).nonzero()
-    if len(blank):
-        regions = int(blank[0]) // config.schedule[0]
-    kept = regions * config.schedule[0]
-    ids = [level1[:kept][None]]
     quantizer = tokenizer.quantizer
-    # Soft decisions carry each level's code mixture; None keeps today's hard path untouched.
-    codes = [soft_codes(level1_logits[:kept], quantizer.codebook(0), settings.soft_temperature)[None]] if settings.soft_decisions else None
+    more_fired, codes = 0, None
+    if settings.oracle_ids:
+        # Diagnostic: the first levels are the reference's own codes; level 0 and the sketch never run.
+        ids = [x.to(device) for x in settings.oracle_ids[:levels]]
+        asked = regions = ids[0].shape[1] // config.schedule[0]
+    else:
+        if settings.regions_override is not None:
+            regions = settings.regions_override
+        else:
+            probs = run([], with_level0=True).level0_logits.softmax(dim=-1)[0]
+            regions, passes = percentile_regions(probs, settings.percentile), passes + 1
+        asked = regions
+
+        while True:
+            allow_more = more_fired < settings.max_more and regions < config.max_regions
+            (level1, level1_logits), passes = _sketch(run, config, regions, allow_more, settings, rng), passes + run.cost
+            if allow_more and int(level1[-1]) == config.more_id:
+                regions, more_fired = min(config.max_regions, regions + settings.more_growth), more_fired + 1
+                continue
+            break
+        if config.pad_regions and settings.pad_stop == "map":
+            pad_code = int(tokenizer.encode(torch.full((1, config.region_size), config.pad_id, device=device))[0][0, 0])
+            level1 = map_stop_picks(level1_logits, pad_code, config.schedule[0], settings.temperatures[0], rng,
+                                    banned=(config.blank_id, config.more_id))
+        blank = (level1 == config.blank_id).nonzero()
+        if len(blank):
+            regions = int(blank[0]) // config.schedule[0]
+        kept = regions * config.schedule[0]
+        ids = [level1[:kept][None]]
+        # Soft decisions carry each level's code mixture; None keeps today's hard path untouched.
+        codes = [soft_codes(level1_logits[:kept], quantizer.codebook(0), settings.soft_temperature)[None]] if settings.soft_decisions else None
 
     late_trimmed = 0
-    for level in range(1, levels):
+    for level in range(len(ids), levels):
         so_far = quantizer.canvas_from_ids(ids) if codes is None else quantizer.canvas_from_codes(codes)
         logits = run.level(level, quantizer.down(level, so_far))
         if level == config.trim_level:
