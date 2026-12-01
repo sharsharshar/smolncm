@@ -109,16 +109,21 @@ def ncm_answer(model, tokenizer, prompt: Sequence[int], settings: GenerationSett
 
 @torch.no_grad()
 def ar_answer(model, prompt: Sequence[int], max_new_tokens: int, device: str, repetition_penalty: float = 1.0,
-              no_repeat_ngram: int = 0) -> tuple[list[int], int, bool]:
-    """Greedy answer cut at im_end: (tokens, decode steps, hit the token limit).
+              no_repeat_ngram: int = 0, temperature: float = 0.0, top_p: float = 1.0,
+              seed: int | None = None) -> tuple[list[int], int, bool]:
+    """Answer cut at im_end: (tokens, decode steps, hit the token limit). Greedy unless
+    temperature > 0, which samples (nucleus top_p) under `seed` so a run can be repeated.
 
-    The loop guards are Hugging Face's own (both count the prompt too); off by default, as in
-    every benchmark before this one.
+    The loop guards are Hugging Face's own (both count the prompt too); guards and sampling are
+    off by default, as in every benchmark before they were added.
     """
     ids = torch.tensor([[START_ID, *prompt]], device=device)
-    out = model.generate(ids, max_new_tokens=max_new_tokens, do_sample=False, eos_token_id=IM_END_ID,
+    sampling = dict(do_sample=True, temperature=temperature, top_p=top_p, top_k=0) if temperature > 0 else dict(do_sample=False)
+    if temperature > 0 and seed is not None:
+        torch.manual_seed(seed)
+    out = model.generate(ids, max_new_tokens=max_new_tokens, eos_token_id=IM_END_ID,
                          pad_token_id=model.config.pad_token_id or 0, repetition_penalty=repetition_penalty,
-                         no_repeat_ngram_size=no_repeat_ngram)[0, ids.shape[1]:].tolist()
+                         no_repeat_ngram_size=no_repeat_ngram, **sampling)[0, ids.shape[1]:].tolist()
     if IM_END_ID in out:
         return out[: out.index(IM_END_ID)], out.index(IM_END_ID) + 1, False
     return out, len(out), len(out) >= max_new_tokens

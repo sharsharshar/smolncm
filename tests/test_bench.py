@@ -104,3 +104,14 @@ def test_ar_loop_guard_blocks_repeated_ngrams():
     repeats = lambda seq: len(list(zip(seq, seq[1:]))) - len(set(zip(seq, seq[1:])))  # noqa: E731
     assert repeats([5, 6, 7, *plain]) > 0, "a tiny random model loops without the guard"
     assert repeats([5, 6, 7, *guarded]) == 0, "no token pair repeats, prompt included"
+
+
+def test_ar_sampling_is_off_by_default_and_repeats_under_a_seed():
+    torch.manual_seed(0)
+    model = build_ar(ar_config(vocab_size=16, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+                               num_attention_heads=4, num_key_value_heads=2)).eval()
+    greedy = [ar_answer(model, prompt=[5, 6, 7], max_new_tokens=24, device="cpu")[0] for _ in range(2)]
+    assert greedy[0] == greedy[1]
+    sample = lambda seed: ar_answer(model, prompt=[5, 6, 7], max_new_tokens=24, device="cpu", temperature=1.5, top_p=0.9, seed=seed)[0]  # noqa: E731
+    assert sample(3) == sample(3), "one seed, one answer: a benchmark run can be repeated"
+    assert any(sample(seed) != greedy[0] for seed in range(4)), "sampling leaves the greedy path"
