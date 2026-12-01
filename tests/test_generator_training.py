@@ -96,3 +96,31 @@ def test_pretraining_then_sft_end_to_end(tiny_config, tmp_path):
     assert load_generator(tmp_path / "sft" / "generator.pt", "cpu").config.layers == 2
     records = [json.loads(line) for line in (tmp_path / "sft" / "log.jsonl").read_text().splitlines()]
     assert sum("eval" in r for r in records) == 1 and any(r.get("level0") is not None for r in records)
+
+
+def test_weight_averages_are_saved_next_to_the_last_weights_and_survive_a_restart(tiny_config, tmp_path):
+    torch.manual_seed(0)
+    tokenizer = NCMTokenizer(tiny_config).eval()
+    tokenizer.init_codebooks(padded_answers(tiny_config, batch=16, regions=4, seed=0))
+    tokenizer_path = tmp_path / "tokenizer.pt"
+    torch.save({"model": tokenizer.state_dict(), "config": asdict(tiny_config)}, tokenizer_path)
+    for split, seed in (("train", 1), ("val", 2)):
+        write_pairs(tmp_path / "data" / split, seed)
+
+    def run(out, **extra):
+        config = GeneratorTrainConfig(stage="pretrain", steps=6, tokens_per_batch=256, warmup_steps=1, log_every=2,
+                                      eval_every=6, eval_tokens_per_batch=128, checkpoint_every=1,
+                                      ema_decays=(0.0, 0.9), **extra)
+        train_generator(config, tokenizer_path, tmp_path / "data", tmp_path / out, "cpu", model_overrides=TINY)
+        return {name: load_generator(tmp_path / out / f"{name}.pt", "cpu").state_dict()
+                for name in ("generator", "generator-ema0", "generator-ema0.9")}
+
+    straight = run("straight")
+    same = lambda a, b: all(torch.equal(a[k], b[k]) for k in a)  # noqa: E731
+    # Decay 0 keeps only the newest weights; 0.9 still carries the earlier steps.
+    assert same(straight["generator"], straight["generator-ema0"])
+    assert not same(straight["generator"], straight["generator-ema0.9"])
+    # Stopped after a step and started again, the averages come out the same as in one go.
+    run("stopped", deadline=0.0)
+    restarted = run("stopped")
+    assert same(straight["generator-ema0.9"], restarted["generator-ema0.9"])

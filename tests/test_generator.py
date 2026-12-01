@@ -1061,3 +1061,24 @@ def test_rollout_settings_are_checked(tiny_generator_config):
                 dict(rollout="pass", rollout_from=3), dict(rollout="pass", rollout_from=1, corrective_targets=True)):
         with pytest.raises(ValueError):
             replace(tiny_generator_config, **bad)
+
+
+def test_random_corruption_draws_one_rate_per_example_and_spares_the_first_level(tiny_generator_config, tokenizer):
+    from dataclasses import replace
+
+    from smolncm.generator.teacher import _corrupt
+
+    ids = torch.arange(40).reshape(2, 20) % 7
+    out = _corrupt(ids, torch.tensor([[0.0], [1.0]]), 1000, torch.Generator().manual_seed(0))
+    assert torch.equal(out[0], ids[0]) and (out[1] != ids[1]).float().mean() > 0.9
+
+    config = replace(tiny_generator_config, corruption_random=True)
+    batch = make_batch(config, true_regions=[3] * 8, canvas_regions=[3] * 8, prompt_lens=[2] * 8)
+    clean = build_teacher_inputs(batch, tokenizer, config, corrupt=False)
+    damaged = build_teacher_inputs(batch, tokenizer, config, corrupt=True, generator=torch.Generator().manual_seed(0))
+    assert torch.allclose(clean.canvases[1], damaged.canvases[1])  # the first level's codes are never swapped
+    moved = (clean.canvases[3] - damaged.canvases[3]).abs().flatten(1).mean(dim=1)
+    assert moved.max() > 4 * moved.min() and moved.max() > 0  # some examples nearly clean, some heavily damaged
+    assert all(torch.equal(a, b) for a, b in zip(clean.labels, damaged.labels))
+    with pytest.raises(ValueError):
+        replace(config, rollout="pass", rollout_from=1)

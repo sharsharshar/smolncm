@@ -49,6 +49,9 @@ class GeneratorTrainConfig:
     deadline: float | None = None  # unix time: checkpoint, evaluate and stop once reached
     resume: bool = True  # continue from <out_dir>/last.pt if it exists
     drop_prompts: bool = False  # ablation: train without prompts (evaluation still uses them)
+    # Ablation: also keep running averages of the weights, one per decay, updated after every
+    # optimizer step and saved as generator-ema<decay>.pt beside generator.pt.
+    ema_decays: tuple[float, ...] = ()
 
 
 def load_generator(path: Path, device: str, overrides: dict | None = None) -> NCMGenerator:
@@ -97,7 +100,11 @@ def train_generator(
     log_path, resume_path = out_dir / "log.jsonl", out_dir / "last.pt"
     first_step = 1
     resumed = load_resume(resume_path, device) if train_config.resume else None
+    averages = {decay: [p.detach().clone() for p in model.parameters()] for decay in train_config.ema_decays} if run.main else {}
     if resumed is not None:
+        for decay, saved in resumed.get("ema", {}).items():
+            if decay in averages:
+                averages[decay] = [p.to(device) for p in saved]
         model.load_state_dict(resumed["model"])
         optimizer.load_state_dict(resumed["optimizer"])
         first_step = resumed["step"] + 1
@@ -145,6 +152,10 @@ def train_generator(
         torch.nn.utils.clip_grad_norm_(model.parameters(), train_config.grad_clip)
         optimizer.step()
         optimizer.zero_grad(set_to_none=True)
+        with torch.no_grad():
+            for decay, average in averages.items():
+                for kept, p in zip(average, model.parameters()):
+                    kept.lerp_(p.detach(), 1.0 - decay)
 
         stop = step % STOP_CHECK_EVERY == 0 and should_stop(train_config.deadline, out_dir, run, device)
         last = stop or step == train_config.steps
@@ -159,13 +170,19 @@ def train_generator(
             })
         if run.main and (step % train_config.checkpoint_every == 0 or last):
             save_atomic({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "step": step,
-                         "config": asdict(config), "train_config": asdict(train_config)}, resume_path)
+                         "config": asdict(config), "train_config": asdict(train_config), "ema": averages}, resume_path)
         if run.main and (step % train_config.eval_every == 0 or last):
             with autocast:
                 metrics = evaluate_generator(model, tokenizer, val_batches)
             log_jsonl(log_path, {"step": step, "eval": metrics, **({"stopped_early": True} if stop else {})})
             save_atomic({"model": model.state_dict(), "config": asdict(config), "train_config": asdict(train_config),
                          "tokenizer": str(tokenizer_path), "step": step, "metrics": metrics}, out_dir / "generator.pt")
+            names = [name for name, _ in model.named_parameters()]
+            for decay, average in averages.items():
+                # Evaluated by the benchmark, not here: metrics are the last weights'.
+                save_atomic({"model": {**model.state_dict(), **dict(zip(names, average))}, "config": asdict(config),
+                             "train_config": asdict(train_config), "tokenizer": str(tokenizer_path), "step": step,
+                             "ema_decay": decay}, out_dir / f"generator-ema{decay:g}.pt")
         if last:
             break
         if step % train_config.eval_every == 0:

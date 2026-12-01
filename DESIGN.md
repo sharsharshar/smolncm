@@ -107,7 +107,8 @@ generator:
 - sft batch: 2,048 tokens per step / **131,072 by gradient accumulation** (the 10b ar's sft recipe; "make 131k token batches the standard")
 - sft seed (600m ar): **0** / 1, to see whether its lead on short answers is luck
 - generator shape: **matched to ar (30 x 576)** / paper-like (~12 x 768, same params)
-- code corruption: mean rate **0.5** (paper's pick), **decreasing across levels** / flat / off
+- code corruption: mean rate **0.5** (paper's pick), **decreasing across levels** / flat / off / sliding from 0.65 down to 0.10 (lighter at the fine levels) / one random rate per example from 0 to 1 with level 1 left alone (what the ncm repo's configs record). the last two tried in sft only ("these might be good to queue")
+- generator weight averaging: **off** / a running average of the weights kept during sft, decay 0.99 or 0.995, benchmarked beside the last weights
 - loss weighting: every code equal / **every level equal** / coarse levels even more
 - prompt-style pretraining: **on** / off (measure how much answers depend on the prompt by blanking it)
 - pretraining prompt length: **sampled like sft questions (cap 1024)** / fixed 32 / random up to 512 / the whole preceding document up to 1024 (closest to ar's context)

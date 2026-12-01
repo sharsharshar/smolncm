@@ -77,6 +77,9 @@ def build_teacher_inputs(
     canvas = torch.zeros(*batch.answer.shape, config.canvas_dim, device=batch.answer.device)
     # rollout "pass" makes its picks from this one: the same plan, the true codes after it.
     true_canvas = canvas if rollout and config.rollout == "pass" else None
+    example_rate = None
+    if config.corruption_random and corrupt:
+        example_rate = torch.rand(batch.answer.shape[0], 1, generator=generator, device=batch.answer.device)
     canvases, valid, labels, block_levels, chosen = [], [], [], [], []
     for level, per_region in enumerate(config.schedule):
         region_of = torch.arange(total_regions * per_region, device=canvas.device) // per_region
@@ -105,6 +108,8 @@ def build_teacher_inputs(
         if level < config.num_levels - 1 or two_step:
             # The last level is fed only to its own second pass; it borrows the last rate.
             rate = config.corruption[min(level, config.num_levels - 2)] if corrupt else 0.0
+            if example_rate is not None:
+                rate = example_rate if level > 0 else 0.0
             if rollout and level >= config.rollout_from:
                 shown = canvases[-1] if true_canvas is None else tokenizer.quantizer.down(level, true_canvas)
                 fed = torch.where(level_valid, _own_picks(sketch_model, cache, level, shown, level_valid, config), fed_ids[level])
@@ -266,8 +271,9 @@ def _check_matching_layout(tokenizer: NCMTokenizer, config: GeneratorConfig) -> 
         raise ValueError(f"generator canvas layout {ours} does not match the tokenizer's {theirs}")
 
 
-def _corrupt(ids: Tensor, rate: float, size: int, generator: torch.Generator | None) -> Tensor:
-    if rate <= 0:
+def _corrupt(ids: Tensor, rate: float | Tensor, size: int, generator: torch.Generator | None) -> Tensor:
+    """rate: one share for the whole batch, or (B, 1) with a share per example."""
+    if not torch.is_tensor(rate) and rate <= 0:
         return ids
     swap = torch.rand(ids.shape, generator=generator, device=ids.device) < rate
     random = torch.randint(0, size, ids.shape, generator=generator, device=ids.device)

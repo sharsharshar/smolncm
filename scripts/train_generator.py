@@ -58,6 +58,15 @@ def main() -> None:
                         help="rollout: first level (1-based, as in DESIGN.md) whose codes on the canvas are the model's own")
     parser.add_argument("--rollout-repair", action="store_true",
                         help="rollout: grade later levels on the code that repairs their canvas, not the true code")
+    parser.add_argument("--corruption-range", default=None,
+                        help="ablation: code corruption sliding evenly from HIGH at level 1 to LOW at the last fed level, "
+                             "as HIGH,LOW (default 0.65,0.35)")
+    parser.add_argument("--corruption-random", action="store_true",
+                        help="ablation: one corruption rate per example, uniform from 0 to 1, level 1 never corrupted")
+    parser.add_argument("--loss-weighting", choices=("level", "code"), default=None,
+                        help="ablation: every level counts equally (default) or every code does, so fine levels count more")
+    parser.add_argument("--ema-decays", default="",
+                        help="ablation: also save running averages of the weights, e.g. 0.99,0.995")
     parser.add_argument("--canvas-mix", default=None,
                         help="SFT canvas sizes as exact,too_big,too_small,max_extra,max_fewer (default 0.6,0.25,0.15,3,2)")
     parser.add_argument("--canvas-offsets", type=Path, default=None,
@@ -79,6 +88,7 @@ def main() -> None:
         lr=args.lr, warmup_steps=min(args.warmup_steps, args.steps), eval_every=args.eval_every,
         eval_tokens_per_batch=args.eval_tokens_per_batch, attention=args.attention, compile=args.compile,
         deadline=args.deadline, checkpoint_every=args.checkpoint_every, resume=not args.no_resume, seed=args.seed,
+        ema_decays=tuple(float(d) for d in args.ema_decays.split(",") if d),
     )
     overrides = {"layers": args.layers} if args.layers else {}
     if args.slot_sticker:
@@ -95,6 +105,15 @@ def main() -> None:
         overrides |= {"trim_level": args.trim_level - 1, "trim_sketch_share": args.trim_sketch_share}
     if args.rollout is not None:
         overrides |= {"rollout": args.rollout, "rollout_from": args.rollout_from - 1, "rollout_repair": args.rollout_repair}
+    if args.corruption_range:
+        high, low = (float(v) for v in args.corruption_range.split(","))
+        # One rate per level except the last; the level count is the tokenizer's.
+        steps = len(torch.load(args.tokenizer, map_location="cpu", weights_only=False)["config"]["schedule"]) - 1
+        overrides["corruption"] = tuple(round(high + (low - high) * i / max(1, steps - 1), 4) for i in range(steps))
+    if args.corruption_random:
+        overrides["corruption_random"] = True
+    if args.loss_weighting:
+        overrides["loss_weighting"] = args.loss_weighting
     overrides = overrides or None
     mix = CanvasMix()
     if args.canvas_mix:

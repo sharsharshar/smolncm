@@ -31,6 +31,10 @@ class GeneratorConfig:
     start_id: int = 0
     # Share of each level's codes swapped for random ones on the input canvas (levels 1..K-1).
     corruption: tuple[float, ...] = (0.65, 0.5, 0.35)
+    # Ablation (outside review, 2026-11-30; the reference configs record code corruption as a
+    # uniform random rate with the first level skipped): each example draws one rate from 0 to 1
+    # for all its levels instead of the fixed per-level rates, and level 1's codes stay true.
+    corruption_random: bool = False
     # "level": every level counts equally in the loss (default); "code": every code does.
     loss_weighting: str = "level"
     # Ablation (fix B): also add a learned "which region" vector to every canvas position.
@@ -160,6 +164,8 @@ def _validate(config: GeneratorConfig) -> None:
         raise ValueError(f"rollout must be 'off', 'pass' or 'generate', got {config.rollout!r}")
     if config.rollout == "off" and config.rollout_repair:
         raise ValueError("rollout_repair needs rollout 'pass' or 'generate'")
+    if config.rollout != "off" and config.corruption_random:
+        raise ValueError("rollout replaces the fine levels' corruption; it does not combine with corruption_random")
     if config.rollout != "off":
         # The last level's picks are never fed, so rolling out from it would change nothing.
         if not 1 <= config.rollout_from < len(config.schedule) - 1:
