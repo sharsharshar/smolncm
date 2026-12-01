@@ -84,7 +84,7 @@ the tokenizer trains on a mix: 60% fineweb, 20% cosmopedia, 20% smol-smoltalk an
 
 tokenizer (each needs a retrain, run small):
 - region size: 16 / **32** / 64
-- schedule: **1-2-3-4-6-8-12-16-24-32 + 5 more at 32** / the same + 2 more at 32 (12 levels, tokenizer and generator retrained) / 1-2-8-32 + 5 more at 32 / 1-2-8-32 / finer (20 levels)
+- schedule: **1-2-3-4-6-8-12-16-24-32 + 5 more at 32** / the same + 2 more at 32 (12 levels, tokenizer and generator retrained) / 1-2-4-6-8-10-13-16-19-23-27-32 (gentler top: the ncm repo's lm1b schedule scaled to 32-token regions, 12 levels, one level at 32, tokenizer and generator retrained) / 1-2-8-32 + 5 more at 32 / 1-2-8-32 / finer (20 levels)
 - decoder depth: **1** / 4 layers
 - how the words get written ("maybe try 1"): **all tokens at once from the finished canvas** / a small left-to-right decoder (4 layers, plus 1 that reads the whole canvas once) writes them one at a time from the canvas after level k, trained on the frozen tokenizer's canvases cut at a random level. costs speed, so k and the decoder's size are the things to sweep
 - nested dropout share: **50%**
@@ -102,6 +102,7 @@ generator:
 - spare regions on a too-big canvas: **BLANK trims them at level 1** / every level pads them and nothing gets trimmed (with a 40 / 45 / 15 mix reaching 8 regions too big)
 - end detector: **off** / a small head reads the finished canvas and picks the region the answer ends in, later regions get cut (trained on the model's own answers, generator frozen, only cuts)
 - second trim ("add a second trim decision at a later level"): **off** / level 4 gets its own BLANK at each region's first position, cutting that region and everything after. in sft the spare regions of a too-big canvas reach level 4 holding either another answer's regions or the model's own sketch of levels 1-3, half and half ("mix 1 and 2"), and only level 4 grades them
+- rollout training ("let's try these", "both, compare"): **off** / levels 5 on are fed the model's own greedy picks instead of random wrong codes, levels 1-4 keep the true plan. the picks come from one extra pass on the true canvas, or from generating level by level as at inference; each level is graded on the true code, or on the code that repairs the canvas it was given. all four combinations run
 - region-autoregressive ncm as a baseline: one region at a time, the text so far in the prompt, no level 0 / BLANK / MORE
 - sft batch: 2,048 tokens per step / **131,072 by gradient accumulation** (the 10b ar's sft recipe; "make 131k token batches the standard")
 - sft seed (600m ar): **0** / 1, to see whether its lead on short answers is luck

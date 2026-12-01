@@ -51,6 +51,13 @@ def main() -> None:
     parser.add_argument("--trim-sketch-share", type=float, default=0.5,
                         help="second trim: share of too-big canvases whose spare regions hold the model's own sketch "
                              "(the rest hold another answer's codes)")
+    parser.add_argument("--rollout", choices=("pass", "generate"), default=None,
+                        help="rollout training: the fine levels are fed the model's own picks, each made from the "
+                             "true canvas (pass) or from the canvas built so far, as at inference (generate)")
+    parser.add_argument("--rollout-from", type=int, default=5,
+                        help="rollout: first level (1-based, as in DESIGN.md) whose codes on the canvas are the model's own")
+    parser.add_argument("--rollout-repair", action="store_true",
+                        help="rollout: grade later levels on the code that repairs their canvas, not the true code")
     parser.add_argument("--canvas-mix", default=None,
                         help="SFT canvas sizes as exact,too_big,too_small,max_extra,max_fewer (default 0.6,0.25,0.15,3,2)")
     parser.add_argument("--canvas-offsets", type=Path, default=None,
@@ -86,6 +93,8 @@ def main() -> None:
         overrides["pad_regions"] = True
     if args.trim_level is not None:
         overrides |= {"trim_level": args.trim_level - 1, "trim_sketch_share": args.trim_sketch_share}
+    if args.rollout is not None:
+        overrides |= {"rollout": args.rollout, "rollout_from": args.rollout_from - 1, "rollout_repair": args.rollout_repair}
     overrides = overrides or None
     mix = CanvasMix()
     if args.canvas_mix:

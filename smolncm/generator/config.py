@@ -56,6 +56,17 @@ class GeneratorConfig:
     # with BLANK. Generation then never trims and the answer ends at the first PAD, so a long
     # canvas costs padding instead of filler, and later levels can still move the end.
     pad_regions: bool = False
+    # Rollout training (owner, 2026-11-30, both feeds and both targets as ablations): from this
+    # 0-based level on, the input canvas holds the model's own greedy picks instead of true codes
+    # with random swaps, so the fine levels train on the mistakes they will meet in generation.
+    # "pass": every pick is made from the canvas with the true fine codes (one extra pass, mistakes
+    # do not build on each other). "generate": each pick is made from the canvas built so far, as
+    # at inference. Levels before rollout_from, the plan, stay true codes with random swaps.
+    rollout: str = "off"
+    rollout_from: int = 4
+    # Grade each level after rollout_from on the code that best repairs the canvas it was given
+    # (the rule corrective_targets uses) instead of the true code.
+    rollout_repair: bool = False
     # Second trim (owner, 2026-11-28): this 0-based level gets its own BLANK, fired at a region's
     # first position to cut that region and every later one. Level 1 trims before any content
     # exists; by here the canvas holds three levels of it. In SFT the spare regions of a too-big
@@ -145,6 +156,18 @@ def _validate(config: GeneratorConfig) -> None:
         raise ValueError("every schedule entry must divide region_size")
     if config.loss_weighting not in ("level", "code"):
         raise ValueError(f"loss_weighting must be 'level' or 'code', got {config.loss_weighting!r}")
+    if config.rollout not in ("off", "pass", "generate"):
+        raise ValueError(f"rollout must be 'off', 'pass' or 'generate', got {config.rollout!r}")
+    if config.rollout == "off" and config.rollout_repair:
+        raise ValueError("rollout_repair needs rollout 'pass' or 'generate'")
+    if config.rollout != "off":
+        # The last level's picks are never fed, so rolling out from it would change nothing.
+        if not 1 <= config.rollout_from < len(config.schedule) - 1:
+            raise ValueError(f"rollout_from must be a 0-based level after level 1 and before the last, got {config.rollout_from}")
+        # Each of these changes what the canvas holds or what a level is graded on; kept apart so
+        # a rollout run differs from the plain model in one thing.
+        if config.corrective_targets or config.two_step or config.pad_regions or config.trim_level is not None:
+            raise ValueError("rollout does not combine with corrective_targets, two_step, pad_regions or trim_level")
     if config.trim_level is not None:
         if not 1 <= config.trim_level < len(config.schedule):
             raise ValueError(f"trim_level must be a 0-based level after level 1, got {config.trim_level}")

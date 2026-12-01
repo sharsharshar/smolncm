@@ -49,7 +49,8 @@ def build_teacher_inputs(
     sketch_model: NCMGenerator | None = None,
 ) -> TeacherInputs:
     """sketch_model: with a trim level, the model whose own sketch fills a share of the spare
-    regions (trim_sketch_share); without it every filled spare region takes another answer's codes."""
+    regions (trim_sketch_share); without it every filled spare region takes another answer's codes.
+    With rollout it is the model whose own picks the fine levels are fed."""
     _check_matching_layout(tokenizer, config)
     # The tokenizer is region-local, so encoding the PAD-only regions past an answer's end
     # cannot change the codes of its real regions.
@@ -60,18 +61,27 @@ def build_teacher_inputs(
     fed_ids = list(ids)
     if trim is not None:
         fed_ids[:trim] = spare_codes(ids, batch, config, generator, sketch_model, tokenizer)
-    z = tokenizer.embed(batch.answer).float() if config.corrective_targets and corrupt else None
+    rollout = config.rollout != "off" and corrupt
+    if rollout and sketch_model is None:
+        raise ValueError("rollout training needs the model that makes the picks")
+    repair = config.corrective_targets or (rollout and config.rollout_repair)
+    z = tokenizer.embed(batch.answer).float() if repair and corrupt else None
+    # Rollout levels before this one see no picks, so their true codes still fit their canvas.
+    repair_after = config.rollout_from if rollout else 0
+    cache = sketch_model.encode_prompt(batch.prompt, batch.prompt_len) if rollout else None
     total_regions = batch.answer.shape[1] // config.region_size
     more = batch.canvas_regions < batch.true_regions
     # With pad_regions a too-big canvas keeps its spare regions; their targets are PAD codes.
     # (MORE rows are left out of the fine levels either way.)
     kept = batch.canvas_regions if config.pad_regions else torch.minimum(batch.canvas_regions, batch.true_regions)
     canvas = torch.zeros(*batch.answer.shape, config.canvas_dim, device=batch.answer.device)
+    # rollout "pass" makes its picks from this one: the same plan, the true codes after it.
+    true_canvas = canvas if rollout and config.rollout == "pass" else None
     canvases, valid, labels, block_levels, chosen = [], [], [], [], []
     for level, per_region in enumerate(config.schedule):
         region_of = torch.arange(total_regions * per_region, device=canvas.device) // per_region
         canvases.append(tokenizer.quantizer.down(level, canvas))
-        if z is not None and level > 0:
+        if z is not None and level > repair_after:
             with torch.autocast(device_type=canvas.device.type, enabled=False):
                 ids[level], _ = nearest(tokenizer.quantizer.down(level, z - canvas), tokenizer.quantizer.codebook(level))
         if level == 0:
@@ -95,7 +105,11 @@ def build_teacher_inputs(
         if level < config.num_levels - 1 or two_step:
             # The last level is fed only to its own second pass; it borrows the last rate.
             rate = config.corruption[min(level, config.num_levels - 2)] if corrupt else 0.0
-            fed = _corrupt(fed_ids[level], rate, config.codebook_sizes[level], generator)
+            if rollout and level >= config.rollout_from:
+                shown = canvases[-1] if true_canvas is None else tokenizer.quantizer.down(level, true_canvas)
+                fed = torch.where(level_valid, _own_picks(sketch_model, cache, level, shown, level_valid, config), fed_ids[level])
+            else:
+                fed = _corrupt(fed_ids[level], rate, config.codebook_sizes[level], generator)
         if two_step:
             if config.two_step_random:
                 first = torch.rand(level_labels.shape, generator=generator, device=canvas.device) < 0.5
@@ -119,6 +133,10 @@ def build_teacher_inputs(
             # inference. Plain copies here made training canvases differ from generation's.
             with torch.autocast(device_type=canvas.device.type, enabled=False):
                 copies = tokenizer.quantizer.up(level, F.embedding(fed, tokenizer.quantizer.codebook(level)))
+                if true_canvas is not None:
+                    kept_true = copies if level < config.rollout_from else tokenizer.quantizer.up(
+                        level, F.embedding(fed_ids[level], tokenizer.quantizer.codebook(level)))
+                    true_canvas = true_canvas + tokenizer.quantizer.shape(level, kept_true)
                 canvas = canvas + tokenizer.quantizer.shape(level, copies)
     level0 = torch.where(batch.length_labeled, batch.true_regions - 1, IGNORE)
     return TeacherInputs(tuple(canvases), tuple(valid), tuple(labels), level0, tuple(block_levels), tuple(chosen))
@@ -218,6 +236,14 @@ def _sketch_spare(model, tokenizer, batch, filled, spares, rows, config, generat
         with torch.autocast(device_type=canvas.device.type, enabled=False):
             copies = quantizer.up(level, F.embedding(codes, quantizer.codebook(level)))
             canvas = canvas + quantizer.shape(level, copies)
+
+
+def _own_picks(model, cache, level: int, canvas: Tensor, valid: Tensor, config: GeneratorConfig) -> Tensor:
+    """The codes generation would pick at this level from this canvas. Greedy: the levels rollout
+    covers are picked, not sampled, at inference (default_temperatures)."""
+    block = LevelBlock(level, canvas, valid)
+    logits = model(None, None, [block], with_level0=False, cache=cache).level_logits[0]
+    return logits[..., : config.codebook_sizes[level]].argmax(dim=-1)
 
 
 def _level1_targets(

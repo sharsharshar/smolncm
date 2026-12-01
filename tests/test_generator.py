@@ -954,3 +954,110 @@ def test_oracle_levels_start_generation_from_the_true_codes(tiny_generator_confi
     part = generate(model, tokenizer, [3, 4], replace(GREEDY, oracle_ids=tuple(true[:2])))
     assert part.generator_passes == config.num_levels - 2 and part.regions == 3 and part.more_fired == 0
     assert len(part.tokens) <= 3 * config.region_size and end <= 3 * config.region_size
+
+
+class RecordingModel:
+    """Stands in for the generator in rollout training: always picks `code`, and keeps every
+    canvas it was shown so a test can tell which canvas the picks were made from."""
+
+    def __init__(self, config, code=7):
+        self.config, self.code, self.shown = config, code, {}
+
+    def encode_prompt(self, prompt, prompt_len):
+        return "cached question"
+
+    def __call__(self, prompt, prompt_len, blocks, with_level0, cache=None, attention="sdpa"):
+        block = blocks[0]
+        self.shown[block.level] = block.canvas.clone()
+        logits = torch.zeros(*block.canvas.shape[:2], self.config.level_options(block.level))
+        logits[..., self.code] = 10.0
+        return GeneratorOutput(None, (logits,))
+
+
+def _rollout_setup(tiny_generator_config, mode, **extra):
+    from dataclasses import replace
+
+    # Level 1 is the plan and stays true (rate 0); the fine rates are 1.0 so that any random
+    # corruption left at the rollout levels would show.
+    config = replace(tiny_generator_config, corruption=(0.0, 1.0, 1.0), rollout=mode, rollout_from=1, **extra)
+    batch = make_batch(config, true_regions=[3, 2], canvas_regions=[3, 2], prompt_lens=[2, 3])
+    return config, batch
+
+
+@pytest.mark.parametrize("mode", ["pass", "generate"])
+def test_rollout_feeds_the_models_own_picks_to_the_fine_levels(tiny_generator_config, tokenizer, mode):
+    import torch.nn.functional as F
+
+    config, batch = _rollout_setup(tiny_generator_config, mode)
+    model, q = RecordingModel(config), tokenizer.quantizer
+    inputs = build_teacher_inputs(batch, tokenizer, config, corrupt=True, sketch_model=model)
+    plain = build_teacher_inputs(batch, tokenizer, tiny_generator_config, corrupt=False)
+    assert all(torch.equal(a, b) for a, b in zip(inputs.labels, plain.labels))  # still graded on the true codes
+    assert sorted(model.shown) == [1, 2]  # the last level's picks are never fed, so it is not asked
+
+    ids = tokenizer.encode(batch.answer)
+    canvas = q.shape(0, q.up(0, F.embedding(ids[0], q.codebook(0))))
+    assert torch.allclose(inputs.canvases[1], q.down(1, canvas), atol=1e-6)  # the plan is untouched
+    for level in (1, 2):
+        picks = torch.where(inputs.valid[level], model.code, ids[level])
+        canvas = canvas + q.shape(level, q.up(level, F.embedding(picks, q.codebook(level))))
+        assert torch.allclose(inputs.canvases[level + 1], q.down(level + 1, canvas), atol=1e-5)
+
+
+def test_rollout_modes_differ_in_the_canvas_the_picks_are_made_from(tiny_generator_config, tokenizer):
+    shown, canvases = {}, {}
+    for mode in ("pass", "generate"):
+        config, batch = _rollout_setup(tiny_generator_config, mode)
+        model = RecordingModel(config)
+        canvases[mode] = build_teacher_inputs(batch, tokenizer, config, corrupt=True, sketch_model=model).canvases
+        shown[mode] = model.shown
+    true = build_teacher_inputs(batch, tokenizer, tiny_generator_config, corrupt=False).canvases
+    # One extra pass: every pick is made from the true canvas. Full generation: from the canvas
+    # the model has built so far, which is also what the level then trains on.
+    assert torch.allclose(shown["pass"][2], true[2], atol=1e-5)
+    assert torch.allclose(shown["generate"][2], canvases["generate"][2], atol=1e-6)
+    assert not torch.allclose(shown["generate"][2], true[2], atol=1e-3)
+    assert torch.allclose(shown["pass"][1], shown["generate"][1], atol=1e-6)
+
+
+def test_rollout_repair_grades_levels_on_the_code_that_fixes_their_canvas(tiny_generator_config, tokenizer):
+    import torch.nn.functional as F
+
+    config, batch = _rollout_setup(tiny_generator_config, "generate")
+    fixing, _ = _rollout_setup(tiny_generator_config, "generate", rollout_repair=True)
+    true = build_teacher_inputs(batch, tokenizer, config, corrupt=True, sketch_model=RecordingModel(config))
+    fixed = build_teacher_inputs(batch, tokenizer, fixing, corrupt=True, sketch_model=RecordingModel(fixing))
+    assert all(torch.allclose(a, b) for a, b in zip(true.canvases, fixed.canvases))
+    # Levels whose canvas holds no picks keep the true code; later ones get the repairing code.
+    assert torch.equal(true.labels[0], fixed.labels[0]) and torch.equal(true.labels[1], fixed.labels[1])
+    assert not torch.equal(true.labels[-1], fixed.labels[-1])
+    z, q, last = tokenizer.embed(batch.answer).detach(), tokenizer.quantizer, config.num_levels - 1
+
+    def miss(inputs):  # distance from z once the last level's target is added to its input canvas
+        target = inputs.labels[last].clamp(min=0)
+        return float((z - inputs.canvases[last] - q.shape(last, q.up(last, F.embedding(target, q.codebook(last))))).pow(2).mean())
+
+    assert miss(fixed) < miss(true)
+
+
+def test_rollout_is_off_at_evaluation_and_trains_with_a_real_model(tiny_generator_config, tokenizer):
+    config, batch = _rollout_setup(tiny_generator_config, "generate", rollout_repair=True)
+    plain = build_teacher_inputs(batch, tokenizer, tiny_generator_config, corrupt=False)
+    quiet = build_teacher_inputs(batch, tokenizer, config, corrupt=False)
+    assert all(torch.equal(a, b) for a, b in zip(plain.canvases, quiet.canvases))
+    assert all(torch.equal(a, b) for a, b in zip(plain.labels, quiet.labels))
+    torch.manual_seed(0)
+    model = NCMGenerator(config)
+    output, inputs = teacher_forward(model, tokenizer, batch, corrupt=True)
+    loss = generator_loss(output, inputs).total
+    loss.backward()
+    assert torch.isfinite(loss) and model.level_heads[-1].weight.grad.abs().sum() > 0
+
+
+def test_rollout_settings_are_checked(tiny_generator_config):
+    from dataclasses import replace
+
+    for bad in (dict(rollout="sometimes"), dict(rollout_repair=True), dict(rollout="pass", rollout_from=0),
+                dict(rollout="pass", rollout_from=3), dict(rollout="pass", rollout_from=1, corrective_targets=True)):
+        with pytest.raises(ValueError):
+            replace(tiny_generator_config, **bad)
