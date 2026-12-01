@@ -20,8 +20,10 @@ the fine levels and not by the plan, and the AR's looping answers (a third of qu
 it: it buys fluency only by losing content, and the judge likes its answers less than the plain
 NCM's. Guidance at inference, tried on the 1B model for the first time (`yardstick`), gains
 +0.011 to +0.013 ROUGE-L, all of it recall from longer answers, with more doubled words; the judge
-on it is running. Sampling the AR instead of greedy decoding does not change its score. Running:
-rollout training (four runs), the 2B NCM's SFT, the judge on guidance. Every result below
+prefers the guided answer to the plain one 0.53 to 0.47, but against the AR it moves only from
+0.33 / 0.31 to 0.34 / 0.33. Sampling the AR instead of greedy decoding changes neither its
+ROUGE-L nor the judge's verdict (`yardstick`, `yardstick2`). Running: rollout training (four
+runs), the 2B NCM's benchmarks and second seed. Every result below
 is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
 
 ### Results table for the paper
@@ -68,7 +70,7 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | 12-level schedule retrained end to end (tokenizer and generator, 1B tokens) | 15 levels stopped at 12, NCM 1B large | -0.003 [-0.006, +0.001]; vs the AR seed mean 0.015 [0.009, 0.021] against 0.013 [0.007, 0.019]; judge vs the ARs 0.31 against 0.32 | gen-12lv, judge-lt |
 | second trim at level 4 (spare regions half another answer, half own sketch), 12 levels | no second trim, NCM 1B large, 12 levels | +0.001 [-0.002, +0.004]; the same model with the cut off +0.001 [-0.002, +0.003]; judge vs the ARs 0.32 against 0.32 | gen-trim4, judge-lt |
 | causal decoder writes the words from the canvas after 12 / 10 / 8 / 6 / 4 levels (27.9M parameters, 3.2-3.6x slower answers) | parallel decoder, NCM 1B large, 12 levels | -0.001 / -0.006 / -0.016 / -0.024 / -0.033; judge vs the AR seeds 0.29 / 0.28 from level 8 and 0.26 / 0.24 from level 4, against 0.33 / 0.31 | causal-dec, judge-cd |
-| guidance 1.5 / 2.0 at inference, 12 levels (twice the passes) | no guidance, NCM 1B large, 12 levels | +0.011 [+0.009, +0.014] / +0.013 [+0.010, +0.015]; doubled words 5.9% to 6.7% / 7.1%, length 1.07x to 1.13x / 1.15x | yardstick |
+| guidance 1.5 / 2.0 at inference, 12 levels (twice the passes) | no guidance, NCM 1B large, 12 levels | +0.011 [+0.009, +0.014] / +0.013 [+0.010, +0.015]; doubled words 5.9% to 6.7% / 7.1%, length 1.07x to 1.13x / 1.15x; perplexity 39.6 / 37.7 against 46.6; judge (2.0) vs the AR seeds 0.34 / 0.33 against 0.33 / 0.31, vs plain 0.53 | yardstick, yardstick2 |
 | running average of the weights during SFT, decay 0.99 / 0.995 | last weights of the same run (identical to gen-sft-big), 12 levels | +0.000 [-0.002, +0.003] / -0.001 [-0.003, +0.001]; perplexity 45.8 / 46.1 against 46.6 | gen-ema |
 | SFT corruption sliding 0.65 to 0.10 | 0.65 to 0.35, NCM 1B large, 12 levels | -0.000 [-0.002, +0.002]; perplexity 48.0 against 46.6 | gen-corr-low |
 | SFT corruption at one random rate per example (0 to 1), level 1 clean | 0.65 to 0.35, NCM 1B large, 12 levels | -0.010 [-0.012, -0.007]; perplexity 65.0 against 46.6 | gen-corr-rand |
@@ -1533,7 +1535,7 @@ The owner passed on two outside reviews of this file. What was checked, by claim
 - Right, and acted on: the AR's drop from 600M to 1B (`ar-audit` below, headline corrected); the
   AR was only ever decoded greedily (`yardstick`); guidance was only tried on the small model
   (`yardstick`); perplexity belongs beside ROUGE-L (now computed for every new run); region seams
-  unchecked (`yardstick2`, running); generator weight averaging and the corruption rates never
+  unchecked (`yardstick2`: no pile-up); generator weight averaging and the corruption rates never
   tested (`gen-ema`, `gen-corr-low`, `gen-corr-rand`; the owner: "these might be good to queue").
 - Already done or decided: levels 13-15 are not run (2026-11-27); the tokenizer trained to its full
   30,000 steps in `gen-12lv` gave -0.003; AR loop guards (`ar-guard`); level 0 is already a
@@ -1593,6 +1595,51 @@ In words:
 - Averaging the weights changes nothing. Lighter corruption at the fine levels changes nothing.
   One random rate per example is clearly worse (-0.010, far less fluent), at least when switched
   on in SFT only after pretraining with the fixed rates.
+
+`yardstick2` (one on-demand A10G, 2.8 hours, about $3, finished 09:14 Central 2026-12-01, exit 0,
+the instance ended itself). Judge, same judge and settings as `judge-cross`, NCM seed 0 at 12
+levels against the 1B ARs:
+
+| pair | first preferred [95%] | first wins | second wins | split | BERTScore first / second |
+|---|---|---|---|---|---|
+| NCM guidance 2.0 vs AR seed 0, greedy | 0.34 [0.33, 0.36] | 13% | 46% | 41% | 0.11 / 0.14 |
+| NCM guidance 2.0 vs AR seed 1, greedy | 0.33 [0.31, 0.34] | 12% | 48% | 40% | 0.11 / 0.16 |
+| NCM plain vs AR seed 0, sampled | 0.33 [0.32, 0.35] | 12% | 46% | 42% | 0.10 / 0.15 |
+| NCM plain vs AR seed 1, sampled | 0.31 [0.30, 0.33] | 10% | 49% | 41% | 0.10 / 0.17 |
+| NCM guidance 2.0 vs AR seed 0, sampled | 0.35 [0.34, 0.37] | 13% | 44% | 43% | 0.11 / 0.15 |
+| NCM guidance 2.0 vs NCM plain | 0.53 [0.52, 0.54] | 21% | 14% | 65% | 0.11 / 0.10 |
+
+For reference, NCM plain against the greedy ARs: 0.33 (seed 0) and 0.31 (seed 1), at 15 levels.
+First-position lean 0.19-0.21 against the ARs, 0.00 between the two NCMs.
+
+Seconds per answer, 200 questions at batch 1, trained weights, an A10G doing nothing else:
+
+| model | seconds per answer | passes | answer tokens | hits limit | AR sampled time / this |
+|---|---|---|---|---|---|
+| AR 1B, greedy | 6.71 | 255 | 255 | 24% | |
+| AR 1B, sampled 0.6 / 0.9 | 5.70 | 213 | 212 | 11% | 1 |
+| NCM, 12 levels | 0.38 | 13 | 250 | | 14.9x |
+| NCM, 12 levels, guidance 2.0 (two passes per level, one after the other) | 0.72 | 25 | 277 | | 7.9x |
+
+Perplexity under GPT-2 large (references 9.6): NCM plain 46.6, guidance 1.5 / 2.0 39.6 / 37.7; AR
+greedy 5.9 / 5.7 (1B seeds) and 5.6 / 5.9 (600M); AR sampled 7.1 / 6.6 and 6.8 / 7.2.
+
+Region seams (`scripts/seam_errors.py`, doubled tokens by position): NCM 5.9% at seams against
+6.3% inside regions; with guidance 8.1% against 7.6%; AR 4.2% against 4.1%. No pile-up at
+seams. The check is weak for NCM: only 39% of its answers re-tokenize to the length they were
+generated at, so positions drift; a firm answer needs the generated token ids saved.
+
+In words:
+- The judge agrees with ROUGE-L that guidance helps, but by little: guided answers beat plain
+  ones head to head (21% to 14%, the rest split) and are more predictable text (37.7 against
+  46.6), yet against the AR the preference moves by one or two points, inside the spread between
+  AR seeds. It closes the ROUGE-L gap, not the judge gap.
+- The sampled AR is judged the same as the greedy AR against NCM (0.33 / 0.31 both ways), so the
+  comparison in the results table does not hang on greedy decoding. It is 15% faster than greedy
+  because fewer answers run to the limit. NCM is 14.9 times faster than the sampled AR and 17.6
+  times faster than the greedy one on this GPU; with guidance run as two passes, 7.9 times.
+- Sampling makes the AR's text less predictable (about 7 against under 6), still more predictable
+  than human text.
 
 Not done: these ablations in pretraining; guidance with a model trained with empty prompts in
 SFT; guidance run as a batch of two and timed; more than one sampling setting for the AR; the
