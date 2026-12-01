@@ -7,7 +7,10 @@ At equal pretraining text and the same SFT recipe, NCM trails the AR on ROUGE-L 
 and an LLM judge prefers the AR a little over two to one at both sizes (NCM preferred 0.31 at
 1B and 0.30 at 600M, averaged over all four seed pairings). The AR's SFT seeds differ by up
 to 0.014 and the NCM's by at most 0.002, so single-seed gaps under about 0.015 are not to be
-trusted. NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
+trusted. The gap narrows from 600M to 1B mostly because the AR got worse (seed mean 0.264 to
+0.255, paired -0.009 [-0.014, -0.004]; small-batch SFT 0.244 to 0.237) while NCM gained 0.003, so
+it is not evidence that NCM closes on the AR with more text; the AR falls again at 2B, cause
+unknown (`ar-audit`). NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
 open fault is where answers end: neither a wider nor a fitted training mix fixes it, an end
 detector reading the finished canvas loses, and a second trim at level 4 gains only +0.001 (the
 owner has settled length as a disclosed fault). Where the gap arises (`gap-diag`): NCM's text is
@@ -1514,6 +1517,32 @@ Length placement again barely changed with the recipe.
   Spot A10G, about 5 hours, about $4.50, launched 09:23 Central.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
+
+### The AR gets worse with more pretraining text (`ar-audit`, 2026-11-30, saved answers and logs only)
+
+An outside review the owner passed on, 2026-11-30, pointed out that the headline read the smaller
+gap at 1B as NCM catching up. Checked on the saved large-batch SFT answers (same 1,500 questions):
+
+| AR | ROUGE-L | hits 512 limit | ROUGE-L where it stops | on the 833 questions no 600M or 1B AR loops on | pretraining eval loss |
+|---|---|---|---|---|---|
+| 600M seed 0 / 1 | 0.260 / 0.268 | 19.9% / 16.5% | 0.288 / 0.293 | 0.301 / 0.310 | 3.105 |
+| 1B seed 0 / 1 | 0.248 / 0.262 | 18.1% / 20.3% | 0.274 / 0.290 | 0.299 / 0.302 | 3.050 |
+| 2B seed 0 / 1 | 0.204 / 0.200 | 39.1% / 37.7% | 0.257 / 0.246 | 0.242 / 0.233 | 2.996 |
+
+1B against 600M, seed means paired: -0.009 [-0.014, -0.004] on all questions, -0.005 [-0.011,
++0.001] on the 833 where neither size loops. The three pretraining runs share one recipe (peak
+learning rate 6e-4, same warmup and decay shape, one pass), and the eval loss falls with more
+text as it should.
+
+In words: the AR's benchmark score falls as its pretraining text grows, a little from 600M to 1B
+and a lot at 2B, while its pretraining loss improves. From 600M to 1B the looping rate does not
+change, so the drop there is not only loops; at 2B loops double. So the narrowing of the NCM gap
+from 0.025 to 0.013 is the AR falling by 0.009 plus NCM rising by 0.003. The cause is not found.
+What it is not: the learning-rate schedule (identical). Still open: whether the fixed SFT recipe
+(1,525 steps) fits a longer-pretrained model less well, and whether greedy decoding is what
+punishes it (`yardstick` samples the 600M and 1B ARs at temperature 0.6, top-p 0.9). The 2B NCM
+on the same documents is the other check. The AR ceiling model (about 10B tokens, the node run's
+recipe) scores 0.285 with 12% at the limit, so more text does not have to hurt.
 
 ### A causal decoder for the words (`causal-dec`, finished 01:03 Central 2026-11-30, exit 0): fluency or content, not both
 
