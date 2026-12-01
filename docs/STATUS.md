@@ -1,4 +1,4 @@
-# Status (updated 2026-11-30)
+# Status (updated 2026-12-01)
 
 ## Where things stand (2026-11-27)
 
@@ -18,7 +18,10 @@ about five times less predictable to an outside model than the references, the d
 the fine levels and not by the plan, and the AR's looping answers (a third of questions) hide a
 0.036 gap on the rest. A small left-to-right decoder for the words (`causal-dec`) does not close
 it: it buys fluency only by losing content, and the judge likes its answers less than the plain
-NCM's. Running: a third data size (2B tokens, NCM). Every result below
+NCM's. Guidance at inference, tried on the 1B model for the first time (`yardstick`), gains
++0.011 to +0.013 ROUGE-L, all of it recall from longer answers, with more doubled words; the judge
+on it is running. Sampling the AR instead of greedy decoding does not change its score. Running:
+rollout training (four runs), the 2B NCM's SFT, the judge on guidance. Every result below
 is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
 
 ### Results table for the paper
@@ -65,6 +68,11 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | 12-level schedule retrained end to end (tokenizer and generator, 1B tokens) | 15 levels stopped at 12, NCM 1B large | -0.003 [-0.006, +0.001]; vs the AR seed mean 0.015 [0.009, 0.021] against 0.013 [0.007, 0.019]; judge vs the ARs 0.31 against 0.32 | gen-12lv, judge-lt |
 | second trim at level 4 (spare regions half another answer, half own sketch), 12 levels | no second trim, NCM 1B large, 12 levels | +0.001 [-0.002, +0.004]; the same model with the cut off +0.001 [-0.002, +0.003]; judge vs the ARs 0.32 against 0.32 | gen-trim4, judge-lt |
 | causal decoder writes the words from the canvas after 12 / 10 / 8 / 6 / 4 levels (27.9M parameters, 3.2-3.6x slower answers) | parallel decoder, NCM 1B large, 12 levels | -0.001 / -0.006 / -0.016 / -0.024 / -0.033; judge vs the AR seeds 0.29 / 0.28 from level 8 and 0.26 / 0.24 from level 4, against 0.33 / 0.31 | causal-dec, judge-cd |
+| guidance 1.5 / 2.0 at inference, 12 levels (twice the passes) | no guidance, NCM 1B large, 12 levels | +0.011 [+0.009, +0.014] / +0.013 [+0.010, +0.015]; doubled words 5.9% to 6.7% / 7.1%, length 1.07x to 1.13x / 1.15x | yardstick |
+| running average of the weights during SFT, decay 0.99 / 0.995 | last weights of the same run (identical to gen-sft-big), 12 levels | +0.000 [-0.002, +0.003] / -0.001 [-0.003, +0.001]; perplexity 45.8 / 46.1 against 46.6 | gen-ema |
+| SFT corruption sliding 0.65 to 0.10 | 0.65 to 0.35, NCM 1B large, 12 levels | -0.000 [-0.002, +0.002]; perplexity 48.0 against 46.6 | gen-corr-low |
+| SFT corruption at one random rate per example (0 to 1), level 1 clean | 0.65 to 0.35, NCM 1B large, 12 levels | -0.010 [-0.012, -0.007]; perplexity 65.0 against 46.6 | gen-corr-rand |
+| AR sampled at temperature 0.6, top-p 0.9 (1B seed 0 / 1, 600M seed 0 / 1) | greedy, same model | -0.002 [-0.007, +0.004] / -0.002 [-0.008, +0.003] / -0.003 [-0.008, +0.002] / -0.005 [-0.010, +0.001]; hits the limit 10-14% against 17-20% | yardstick |
 | true length given to level 0 (200 questions) | level 0's guess, NCM 1B small | +0.006 overall, +0.05 on one-region answers | len-oracle |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 1B seed 0) | no guard | -0.002 [-0.006, +0.003] / -0.031 [-0.036, -0.025] / -0.013 [-0.018, -0.009] | ar-guard |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 600M seed 0) | no guard | +0.001 [-0.003, +0.006] / -0.027 [-0.032, -0.021] / -0.012 [-0.016, -0.007] | ar-guard |
@@ -1517,6 +1525,95 @@ Length placement again barely changed with the recipe.
   Spot A10G, about 5 hours, about $4.50, launched 09:23 Central.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
+
+### An outside review, and what was run from it (2026-11-30 and 2026-12-01)
+
+The owner passed on two outside reviews of this file. What was checked, by claim:
+
+- Right, and acted on: the AR's drop from 600M to 1B (`ar-audit` below, headline corrected); the
+  AR was only ever decoded greedily (`yardstick`); guidance was only tried on the small model
+  (`yardstick`); perplexity belongs beside ROUGE-L (now computed for every new run); region seams
+  unchecked (`yardstick2`, running); generator weight averaging and the corruption rates never
+  tested (`gen-ema`, `gen-corr-low`, `gen-corr-rand`; the owner: "these might be good to queue").
+- Already done or decided: levels 13-15 are not run (2026-11-27); the tokenizer trained to its full
+  30,000 steps in `gen-12lv` gave -0.003; AR loop guards (`ar-guard`); level 0 is already a
+  separate length classifier and the canvas is sized before any fine level runs.
+- Not supported by what we have: best of 32 "in well under a second" (candidates are generated one
+  after another here; batched candidates are not built or timed); generator weight averaging in
+  the reference code (the public repo's only moving average is the codebook's); corruption decaying
+  to 0.10 (the reference configs record a uniform random rate from 0 to 1).
+- Open, the owner's call: distillation from the AR and reranking by an AR verifier (both lean on
+  an AR, which the owner ruled out on 2026-11-29); a stronger outside judge; an AR with equal
+  compute; a speed benchmark by answer length and batch size with fixed-length NCM beside it.
+
+`yardstick` (one on-demand A10G, hit its 6-hour cap before the NCM timings, perplexity and seams;
+about $6; `yardstick2` reruns those and the judge, about $3):
+
+| AR, large-batch SFT | greedy | sampled 0.6 / 0.9 | change, paired [95%] | hits limit, greedy / sampled | where greedy stops, greedy / sampled |
+|---|---|---|---|---|---|
+| 1B seed 0 | 0.248 | 0.247 | -0.002 [-0.007, +0.004] | 18.1% / 13.2% | 0.274 / 0.260 |
+| 1B seed 1 | 0.262 | 0.260 | -0.002 [-0.008, +0.003] | 20.3% / 13.8% | 0.290 / 0.273 |
+| 600M seed 0 | 0.260 | 0.257 | -0.003 [-0.008, +0.002] | 19.9% / 14.1% | 0.288 / 0.272 |
+| 600M seed 1 | 0.268 | 0.263 | -0.005 [-0.010, +0.001] | 16.5% / 10.1% | 0.293 / 0.274 |
+
+Against the 1B NCM (seed 0, 12 levels) the sampled AR seed mean leads by +0.011 [+0.004, +0.017];
+greedy by +0.013 [+0.007, +0.019]. Sampled 1B against sampled 600M: -0.007 [-0.011, -0.002].
+Seconds per answer on the A10G, 200 questions: greedy 6.81; sampled 4.24 on the 122 questions
+done before the cap (not the same set, rerun in `yardstick2`).
+
+| NCM 1B, 12 levels | ROUGE-L | change, paired [95%] | precision / recall | doubled words | length / reference | passes |
+|---|---|---|---|---|---|---|
+| no guidance | 0.242 | | 0.250 / 0.258 | 5.9% | 1.07x | 13 |
+| guidance 1.5 | 0.254 | +0.011 [+0.009, +0.014] | 0.251 / 0.281 | 6.7% | 1.13x | 25 |
+| guidance 2.0 | 0.255 | +0.013 [+0.010, +0.015] | 0.247 / 0.288 | 7.1% | 1.15x | 25 |
+
+The three SFT ablations (same pretrained 1B model, recipe and seed as `gen-sft-big`, 12 levels;
+two Spot L40S and one on-demand, about 7 hours each, about $35 in all; all instances ended):
+
+| change in SFT | ROUGE-L | change vs plain, paired [95%] | perplexity (plain 46.6) | doubled words |
+|---|---|---|---|---|
+| none: last weights of `gen-ema` | 0.242 | +0.000 [+0.000, +0.000] (the same answers: SFT repeats exactly) | 46.6 | 5.9% |
+| running average of the weights, decay 0.99 | 0.243 | +0.000 [-0.002, +0.003] | 45.8 | 5.9% |
+| running average of the weights, decay 0.995 | 0.242 | -0.001 [-0.003, +0.001] | 46.1 | |
+| corruption sliding 0.65 to 0.10 | 0.242 | -0.000 [-0.002, +0.002] | 48.0 | |
+| one random corruption rate per example | 0.233 | -0.010 [-0.012, -0.007] | 65.0 | 5.5% |
+
+In words:
+- Sampling the AR does not raise its score at either size. It loops on fewer answers (10-14%
+  against 17-20%), but where greedy had stopped properly the sampled answer is worse (about 0.27
+  against 0.29), and the two cancel. So greedy decoding was not holding the AR's ROUGE-L down, and
+  the AR's drop from 600M to 1B is there with sampling too. Sampled answers are shorter, so the
+  AR is faster than its greedy timing says; the clean number is in `yardstick2`.
+- Guidance works on the 1B model, which it did not on the small one: +0.011 to +0.013, the size
+  of the whole gap to the greedy AR. The gain is all recall: answers get 6-8% longer and cover more
+  of the reference, precision does not move, and doubled words rise. So it adds content, not
+  fluency. It doubles the passes as written here (the two could run as one batch of two). Whether
+  the judge rewards it is the open question (`yardstick2`). SFT never trained on empty prompts, so
+  a version trained for guidance may do better.
+- Averaging the weights changes nothing. Lighter corruption at the fine levels changes nothing.
+  One random rate per example is clearly worse (-0.010, far less fluent), at least when switched
+  on in SFT only after pretraining with the fixed rates.
+
+Not done: these ablations in pretraining; guidance with a model trained with empty prompts in
+SFT; guidance run as a batch of two and timed; more than one sampling setting for the AR; the
+loss-weighting run (`gen-loss-code`), which is waiting for an L40S.
+
+### Gentler schedule top: the tokenizer misses the gate (`gen-gtop`, stopped 02:02 Central 2026-12-01)
+
+Owner, 2026-11-30: "let's try these", schedule 1-2-4-6-8-10-13-16-19-23-27-32 (12 levels, 161
+positions per region, one level at 32). The tokenizer trained its full 30,000 steps (on-demand
+g6e.2xlarge, 4.1 hours, about $9; the instance ended itself) and rebuilds 98.42% of the benchmark
+answers' tokens (capitalized words 97.0%, at region seams 97.9%), ROUGE-L 0.976 against the
+originals, 20% of answers word for word. The 12-level tokenizer with three levels at 32
+(`gen-12lv`) rebuilds 99.80% and 77% of answers. The job's gate was 99.0%, so it stopped before
+pretraining the generator.
+
+In words: one pass at full resolution is not enough for this tokenizer to pin the words down;
+about one token in 60 comes back wrong before the generator has done anything. A generator on
+top of it would carry that error into every answer. The tokenizer is saved
+(`runs/gen-gtop/tokenizer`). Waiting on the owner: retrain with two more levels at 32 (the
+fallback named when the schedule was chosen; 14 levels, about 1.3x slower), train the generator
+on this tokenizer anyway (about $55), or drop it.
 
 ### The AR gets worse with more pretraining text (`ar-audit`, 2026-11-30, saved answers and logs only)
 
