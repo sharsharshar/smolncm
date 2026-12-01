@@ -22,8 +22,12 @@ NCM's. Guidance at inference, tried on the 1B model for the first time (`yardsti
 +0.011 to +0.013 ROUGE-L, all of it recall from longer answers, with more doubled words; the judge
 prefers the guided answer to the plain one 0.53 to 0.47, but against the AR it moves only from
 0.33 / 0.31 to 0.34 / 0.33. Sampling the AR instead of greedy decoding changes neither its
-ROUGE-L nor the judge's verdict (`yardstick`, `yardstick2`). Running: rollout training (four
-runs), the 2B NCM's benchmarks and second seed. Every result below
+ROUGE-L nor the judge's verdict (`yardstick`, `yardstick2`). At 2B tokens NCM holds its score
+(0.243, both seeds) where the AR fell to 0.202, so NCM leads there by 0.041, all of it on the
+questions the AR loops on (`gen-full2b`). Rollout training with one extra pass and the
+repairing code gains +0.012 ROUGE-L, level with the greedy 1B AR, but with more doubled words;
+full generation with the repairing code breaks the model (`gen-roll-pr`, `gen-roll-gr`).
+Running: the judge on both (`judge-r2b`), the two true-code rollout runs. Every result below
 is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
 
 ### Results table for the paper
@@ -48,6 +52,10 @@ at percentile 0.7. AR: SmolLM2-135M shape, greedy, no loop guard. "Small" SFT is
 | AR | 1B | large | 0.248 [0.240, 0.256] | 0.005 [-0.003, +0.013]; vs NCM seed 1 0.007 [-0.001, +0.014] | 0.33 [0.31, 0.34] | 0.14 | 3.1% | 18% | ar-sft-big (eval-a), judge-big |
 | AR, SFT seed 1 | 1B | large | 0.262 [0.254, 0.270] | 0.019 [0.013, 0.025]; vs NCM seed 1 0.020 [0.014, 0.026] | 0.31 [0.29, 0.32] vs NCM seed 1 | NCM 0.11, AR 0.16 | 3.0% | 20% | ar-sft-seed1, judge-seed1 |
 | mean of 2 seeds each | 1B | large | NCM 0.242, AR 0.255 | 0.013 [0.007, 0.019] | 0.31 (all four seed pairings) | | | | gen-sft-seed1, judge-seed1, judge-cross |
+| NCM | 2B | large | 0.244 [0.238, 0.251] | | | | 5.2% | 0% | gen-full2b |
+| NCM, SFT seed 1 | 2B | large | 0.242 [0.235, 0.248] | | | | 5.8% | 0% | gen2b-sft-seed1 |
+| AR, SFT seed 0 / 1 | 2B | large | 0.204 / 0.200 | -0.041 [-0.048, -0.034] / -0.042 [-0.048, -0.035] (NCM ahead) | running (judge-r2b) | | | 39% / 38% | ar-full2b |
+| mean of 2 seeds each | 2B | large | NCM 0.243, AR 0.202 | -0.041 [-0.048, -0.035] | | | | | gen-full2b, ar-full2b |
 | AR (ceiling) | ~10B | node recipe | 0.285 [0.277, 0.293] | 0.063 [0.057, 0.070] vs NCM 1B small | 0.21 [0.19, 0.22] vs NCM 1B small | 0.24 | 1.4% | 12% | eval1500, judge1500 |
 
 Ablations, change in ROUGE-L against the model named, paired on the same questions:
@@ -70,6 +78,8 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | 12-level schedule retrained end to end (tokenizer and generator, 1B tokens) | 15 levels stopped at 12, NCM 1B large | -0.003 [-0.006, +0.001]; vs the AR seed mean 0.015 [0.009, 0.021] against 0.013 [0.007, 0.019]; judge vs the ARs 0.31 against 0.32 | gen-12lv, judge-lt |
 | second trim at level 4 (spare regions half another answer, half own sketch), 12 levels | no second trim, NCM 1B large, 12 levels | +0.001 [-0.002, +0.004]; the same model with the cut off +0.001 [-0.002, +0.003]; judge vs the ARs 0.32 against 0.32 | gen-trim4, judge-lt |
 | causal decoder writes the words from the canvas after 12 / 10 / 8 / 6 / 4 levels (27.9M parameters, 3.2-3.6x slower answers) | parallel decoder, NCM 1B large, 12 levels | -0.001 / -0.006 / -0.016 / -0.024 / -0.033; judge vs the AR seeds 0.29 / 0.28 from level 8 and 0.26 / 0.24 from level 4, against 0.33 / 0.31 | causal-dec, judge-cd |
+| rollout SFT, picks from one extra pass, graded on the repairing code, 12 levels | plain SFT, NCM 1B large, 12 levels | +0.012 [+0.009, +0.014]; true length +0.009 [+0.006, +0.012]; doubled words 5.9% to 8.6%; perplexity 49.8 against 46.6; AR seed mean ahead by +0.001 [-0.005, +0.007] | gen-roll-pr |
+| rollout SFT, picks from full generation, graded on the repairing code, 12 levels | plain SFT, NCM 1B large, 12 levels | -0.039 [-0.042, -0.035]; doubled words 31.5%; perplexity 103 | gen-roll-gr |
 | guidance 1.5 / 2.0 at inference, 12 levels (twice the passes) | no guidance, NCM 1B large, 12 levels | +0.011 [+0.009, +0.014] / +0.013 [+0.010, +0.015]; doubled words 5.9% to 6.7% / 7.1%, length 1.07x to 1.13x / 1.15x; perplexity 39.6 / 37.7 against 46.6; judge (2.0) vs the AR seeds 0.34 / 0.33 against 0.33 / 0.31, vs plain 0.53 | yardstick, yardstick2 |
 | running average of the weights during SFT, decay 0.99 / 0.995 | last weights of the same run (identical to gen-sft-big), 12 levels | +0.000 [-0.002, +0.003] / -0.001 [-0.003, +0.001]; perplexity 45.8 / 46.1 against 46.6 | gen-ema |
 | SFT corruption sliding 0.65 to 0.10 | 0.65 to 0.35, NCM 1B large, 12 levels | -0.000 [-0.002, +0.002]; perplexity 48.0 against 46.6 | gen-corr-low |
@@ -1527,6 +1537,85 @@ Length placement again barely changed with the recipe.
   Spot A10G, about 5 hours, about $4.50, launched 09:23 Central.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
+
+### The NCM on 2B tokens (`gen-full2b`, finished 12:22 Central 2026-12-01, exit 0; second seed `gen2b-sft-seed1`, 13:30)
+
+The third data size: the 1B recipe on 2B tokens of the same mix in one pass (488,280 steps), the
+15-level tokenizer, then the standard large-batch SFT, seeds 0 and 1. One on-demand L40S for 108.7
+hours (about $202) and one on-demand g6e.2xlarge for 7.1 hours for the second seed (about $16);
+both instances ended themselves. Pretraining eval loss by level is a little lower than at 1B at
+every level (level 1: 6.27 against 6.25 is the one exception).
+
+| NCM, large-batch SFT | 600M | 1B | 2B |
+|---|---|---|---|
+| ROUGE-L, seed 0 / 1 (15 levels) | 0.239 / 0.239 | 0.243 / 0.242 | 0.244 / 0.242 |
+| seed mean | 0.239 | 0.242 | 0.243 |
+| AR seed mean, same text | 0.264 | 0.255 | 0.202 |
+| AR - NCM, seed means, paired [95%] | +0.025 [+0.020, +0.030] | +0.013 [+0.007, +0.019] | -0.041 [-0.048, -0.035] |
+
+NCM 2B against 1B, seed means paired: +0.001 [-0.001, +0.003]; against 600M +0.004 [+0.003,
++0.006]. At 12 levels the 2B seeds score 0.243 / 0.242. Seed 0: precision 0.253, recall 0.258,
+doubled words 5.2%, length 1.06x the reference.
+
+At 2B, by whether the AR loops (658 questions where neither 2B AR seed runs to the 512 limit,
+842 where at least one does): NCM 0.272 against AR 0.270 where the AR stops; 0.221 against 0.149
+where it loops.
+
+In words:
+- More text no longer helps NCM: 0.239, 0.242, 0.243. From 1B to 2B the gain is +0.001 and not
+  distinguishable from zero. Whatever limits it is not the amount of pretraining text.
+- The 2B documents are not the problem behind the AR's fall. NCM trained on the same documents
+  does not get worse, so the AR's 0.202 is the AR's own failure: it loops on more than half the
+  questions (at least one seed), and on those it scores 0.149.
+- So at 2B NCM is ahead of the greedy AR by 0.041 on ROUGE-L, but that lead is the AR looping,
+  not NCM improving. Where the AR stops properly the two are level (0.272 against 0.270); note
+  that this subset shrinks as the AR loops more, so it is an easier subset at 2B than at 1B.
+- For the paper: the size series now shows the gap going +0.025, +0.013, -0.041 with NCM flat
+  throughout. It should be shown with the AR's looping rate beside it (17-20%, 18-20%, 38-39%),
+  and with the repetition-penalty AR at 2B (0.209 / 0.207, `ar2b-guard`), which does not rescue it.
+
+Not done: the judge on the 2B pairs (`judge-r2b`, running); a sampled 2B AR; perplexity for the
+2B NCM (in `judge-r2b`).
+
+### Rollout training, first two of four (`gen-roll-pr`, `gen-roll-gr`, finished 13:16 Central 2026-12-01, exit 0)
+
+Owner, 2026-11-30: "let's try these", with both feeds and both targets ("both, compare"). SFT
+of the 1B generator with levels 5 to 11 fed the model's own greedy picks in place of true codes
+with random swaps (92e014d): the picks come from one extra pass on the true canvas (`pass`) or
+from generating level by level as at inference (`generate`); each later level is graded on the
+true code or on the code that best repairs its canvas (`repair`). Levels 1-4 keep the true plan
+with the usual corruption. Same pretrained model, recipe and seed as `gen-sft-big`. Rollout SFT
+runs 2.1 times slower than plain SFT (about 15 hours on an L40S). The first launch went onto
+A10Gs for lack of L40S and ran out of memory at step one (under $1 lost); relaunched on L40S.
+`gen-roll-gr` on-demand g6e.2xlarge, about $34; `gen-roll-pr` Spot g6e.xlarge. Both instances
+ended themselves. The two true-code runs (`gen-roll-pt`, `gen-roll-gt`) were Spot-interrupted at
+step 950; `gen-roll-pt` resumed 13:40 Central, `gen-roll-gt` is waiting for an L40S.
+
+The check stated beforehand: perplexity below the plain NCM's 46.6 with ROUGE-L holding or rising.
+
+| SFT | ROUGE-L | change vs plain, paired [95%] | true length | precision / recall | doubled words | perplexity | length / reference |
+|---|---|---|---|---|---|---|---|
+| plain (`gen-sft-big`, 12 levels) | 0.242 | | 0.255 | 0.250 / 0.258 | 5.9% | 46.6 | 1.07x |
+| pass + repair (`gen-roll-pr`) | 0.254 | +0.012 [+0.009, +0.014] | 0.264, +0.009 [+0.006, +0.012] | 0.259 / 0.272 | 8.6% | 49.8 | 1.08x |
+| generate + repair (`gen-roll-gr`) | 0.204 | -0.039 [-0.042, -0.035] | 0.215 | 0.214 / 0.212 | 31.5% | 103 | 1.10x |
+
+Against the 1B AR seed mean, `gen-roll-pr` trails by +0.001 [-0.005, +0.007] (plain: +0.013).
+On the 1,036 questions where neither 1B AR loops: plain 0.252, `gen-roll-pr` 0.262, AR 0.287.
+
+In words:
+- One extra pass with the repairing code is the first training change that moves ROUGE-L: +0.012,
+  with precision and recall both up and answers no longer. The model gets more of the right
+  content onto the page. On ROUGE-L it is now level with the greedy 1B AR on all questions, and
+  has closed about a third of the gap where the AR does not loop.
+- It fails the check as stated: the text is not more fluent. Doubled words rise from 5.9% to
+  8.6% and perplexity from 46.6 to 49.8. So it fixes what the fine levels write about, not how
+  smoothly they write it. Whether the judge rewards that is in `judge-r2b`.
+- Full generation with the repairing code breaks the model: a third of words doubled. Not
+  explained yet; the true-code runs will show whether the feed or the target is at fault.
+- Guidance gained a similar amount by a different route (recall only, longer answers);
+  `judge-r2b` also runs guidance on top of `gen-roll-pr` to see whether the two add up.
+
+Not done yet: the two true-code runs; the judge; a second seed; rollout in pretraining.
 
 ### An outside review, and what was run from it (2026-11-30 and 2026-12-01)
 
