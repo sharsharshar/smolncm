@@ -3056,7 +3056,13 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
    a 10B NCM is expected to land within about 0.005 of 0.243 and leave the 0.055 gap where it is.
    It also needs a 10B generator pretraining set first: the bucket holds 150M, 600M, 1B and 2B
    only. Worth revisiting only if a training change (distillation, `gen-kd`) moves the gap, and
-   then as the NCM alone against the existing 10B AR, about half the cost.
+   then as the NCM alone against the existing 10B AR. Correction to "about half the cost": the
+   NCM is most of the cost. Measured, 2B tokens of NCM pretraining took 108.7 hours on one L40S
+   (about $202), so 10B is about $1,000 on L40S time and about $1,100-1,200 on a p4d; skipping
+   the AR saves only about $150-250. The first node run was about ten times cheaper per token
+   because the 8x B300 node ran the then 4-level NCM at about 312,000 tokens per second (AR
+   443,000) where one L40S runs today's 15-level NCM at 6,400, and its NCM pretraining stopped
+   early at step 6,970 of 17,206. If the owner can still use that node, 10B belongs there.
 5. The size series (600M, 1B, 2B, two SFT seeds each) has to be restated with the corrected AR
    before it goes in the paper. "NCM is flat with more text; the AR degrades" is withdrawn until
    the 600M and 2B reruns are in.
