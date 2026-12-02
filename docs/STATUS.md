@@ -16,16 +16,23 @@ questions), with the mask the teacher's answers come back exactly (8 of 8). With
 visible this AR runs to the 512-token limit on 6.6% of the benchmark questions, against 20.3% as
 benchmarked, so the looping that the AR sections below discuss is at least partly this bug.
 
-Corrected 1B AR, seed 1 (`ar-rebench-a`, in at 02:12 Central, official scorer, same 1,500 questions):
+Corrected 1B AR, both SFT seeds (`ar-rebench-a`, seed 1 in at 02:12 Central, seed 0 at 03:22, official scorer, same 1,500 questions):
 
 | 1B, 12 levels for the NCM | ROUGE-L | precision / recall | doubled words | repeated bigrams | runs to the limit | by reference length, short to long |
 |---|---|---|---|---|---|---|
 | AR seed 1, start token visible | 0.298 [0.290, 0.306] | 0.346 / 0.299 | 1.1% | 28.0% | 7% | 0.501 / 0.341 / 0.310 / 0.251 |
 | AR seed 1 as benchmarked before | 0.262 [0.254, 0.270] | 0.316 / 0.270 | 3.0% | 41.7% | 20% | 0.496 / 0.274 / 0.278 / 0.221 |
+| AR seed 0, start token visible | 0.298 [0.289, 0.306] | 0.347 / 0.298 | 1.1% | 27.8% | 8% | 0.532 / 0.341 / 0.307 / 0.250 |
+| AR seed 0 as benchmarked before | 0.248 [0.240, 0.256] | 0.323 / 0.247 | 3.1% | 39.8% | 18% | 0.366 / 0.286 / 0.266 / 0.208 |
 | NCM plain | 0.242 [0.236, 0.249] | 0.250 / 0.258 | 5.9% | 19.7% | 0% | 0.356 / 0.257 / 0.260 / 0.212 |
 | NCM rollout + guidance 1.5 (best NCM setting) | 0.262 [0.256, 0.269] | 0.259 / 0.290 | 8.9% | 22.5% | 0% | 0.363 / 0.285 / 0.280 / 0.229 |
 
-Paired on the same questions: corrected AR minus old AR +0.036 [+0.030, +0.042]; corrected AR
+The two corrected seeds agree: seed 1 minus seed 0 is +0.000 [-0.005, +0.006], where the old
+answers differed by 0.014. So the AR's seed spread, quoted below as a reason to distrust gaps under
+0.015, was the bug as well. Seed 0 gains +0.049 [+0.043, +0.056] from the fix. AR seed mean 0.298
+against the NCM seed mean at 12 levels 0.242: +0.056 [+0.051, +0.061] (was +0.013 [+0.007, +0.019]).
+
+Seed 1, paired on the same questions: corrected AR minus old AR +0.036 [+0.030, +0.042]; corrected AR
 minus plain NCM +0.056 [+0.050, +0.062] (was +0.019 [+0.013, +0.025]); minus the rollout model
 +0.044 [+0.038, +0.050]; minus rollout + guidance 1.5 +0.036 [+0.030, +0.042]. In words: the AR,
 run the way it was trained, mostly stops where it should and repeats itself far less. The gain
@@ -42,9 +49,9 @@ The check on the fix: the rerun's answers are the same text as the distillation 
 and the fixed benchmark now agree, so the teacher answers are the 1B AR as trained.
 
 Fixed in `smolncm/bench.py` (`ar_answer`) and `scripts/sample_answers.py`, commit 15c4d2a, with a
-test. Not yet known: 1B seed 0 and the 600M ARs (`ar-rebench-a`, running, due about 05:30
+test. Not yet known: the 600M ARs (`ar-rebench-a`, running, due about 05:30
 Central), the 2B and 10B ARs (next free machine), the sampled AR, and every judge pairing. Until
-those are in, read every NCM-against-AR gap below as too kind to the NCM: by 0.036 at 1B seed 1,
+those are in, read every NCM-against-AR gap below as too kind to the NCM: by 0.043 at 1B (seed means),
 by an unknown amount elsewhere. The 2B result in particular (NCM ahead by 0.041 because the AR
 "loops") is likely to be this bug and should not be quoted.
 
