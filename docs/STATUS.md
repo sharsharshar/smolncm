@@ -2813,25 +2813,32 @@ the generator until some small generator writes non-repeating text.
 Spend so far is roughly $20 to $25 of L40S time (about 11 instance hours at about $1.90 to $2.24
 per hour, prices from memory); the cloud key cannot read billing, so check the console for the real figure.
 
-## Next steps, in order (2026-12-02)
+## Next steps, in order (2026-12-02, written 04:05 Central)
 
-1. Running on demand since about 22:30 and 23:05 Central 2026-12-01 (both were reclaimed on Spot
-   about 21:00): `gen-roll-gt` (rollout, full generation, true code; resumed from step 1,000 of
-   1,525, due about 04:30) and `gen-loss-code` (loss weighting by code; resumed from step 600, due
-   about 04:45). The relaunches cost about $11 and $12 on demand. When each ends: score at 12
-   levels against the plain NCM, read perplexity, complete the rollout section and the ablation rows.
-2. Distillation from the 1B AR (section "Distillation from the 1B AR"): teacher answers on five
-   A10Gs, due about 06:30 to 07:30 Central 2026-12-02 (about $30); then the SFT on an L40S (about
-   $13 to $16), scoring, and the judge.
-3. One judge job when those are in (A10G, about $3): the distilled model against both 1B AR seeds
-   and the plain NCM, guidance 1.5 on `gen-roll-pr` against both 1B AR seeds, and any true-code
-   rollout run that improves.
+1. Rerun every AR benchmark with the start token visible (see the top of this file). 1B is done:
+   both seeds 0.298. Running: 600M both seeds (`ar-rebench-a`, launched 00:58, 6 h cap, due about
+   05:30, at most $6); 2B both seeds (`ar-rebench-b`, launched 03:57, 4 h cap, due about 06:15, at
+   most $4); the 10B AR (`ar-rebench-c`, launched 03:59, 3 h cap, due about 05:15, at most $3). All
+   A10G on demand. When they land: replace the AR rows of the results table and the size series,
+   and reread the sections on AR loops and on the AR getting worse with more text against the new
+   answers. Not rerun: the loop-guard rows and the sampled AR (both were about the looping that
+   the bug caused; the sampled AR is worth one rerun if a machine is free).
+2. The judge against the corrected 1B answers (`judge-fix-a`, A10G, launched 03:58, 4 h cap, at
+   most $4, due about 06:00): plain NCM seeds against both corrected AR seeds, rollout + guidance
+   1.5 against corrected seed 1, and the corrected AR against its own old answers. 600M, 2B and
+   10B pairings follow in a second job once those answers exist (about $4).
+3. Distillation from the 1B AR (section "Distillation from the 1B AR"): 88 of 109 teacher chunks
+   at 04:00 Central, due about 06:00 (about $30); then the SFT on an L40S (about $13 to $16),
+   scoring, and the judge against the corrected AR.
 4. 10B tokens when the P quota allows (owner: "in the case we get more p instances, we can do like
    10B pretraining like we did with the gb300s"). Plan unchanged: one p4d.24xlarge (8x A100, 96 P
    vCPUs), NCM then AR with the large-batch SFT, about $1,100-1,300, over the $300 daily alert
    while it runs. Still blocked on the quota.
-5. The size series is complete for the paper (600M, 1B, 2B, two SFT seeds each, judge on all four
-   pairings at each size). NCM is flat with more text; the AR degrades.
+5. The size series (600M, 1B, 2B, two SFT seeds each) has to be restated with the corrected AR
+   before it goes in the paper. "NCM is flat with more text; the AR degrades" is withdrawn until
+   the 600M and 2B reruns are in.
+Finished since the last list: `gen-roll-gt` (full generation breaks the model on either target)
+and `gen-loss-code` (code weighting in SFT loses 0.043), both recorded above.
 
 ## Decisions waiting on the owner (2026-12-02)
 
@@ -2839,9 +2846,11 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
   99.0% gate, so the job stopped before the generator. Choices: retrain the tokenizer with two
   more levels at 32 (about $9, then about $55 for the generator), train the generator on the
   98.4% tokenizer anyway (about $55), or drop it.
-- What to do about how the answers read. Rollout and guidance together reach the greedy 1B AR on
-  ROUGE-L, but the judge still prefers the AR about two to one, and doubled words went up, not
-  down. Nothing tried so far moves the judge by more than 0.02. The owner reversed the ruling
+- What to do about the gap. With the AR benchmarked correctly, the best NCM setting (rollout plus
+  guidance 1.5, 0.262) is 0.036 ROUGE-L behind the 1B AR (0.298), not level with it, and its
+  doubled words went up, not down. The judge preferred the old, looping AR about two to one; the
+  figures against the corrected AR are in `judge-fix-a`. Nothing tried so far moved the judge by
+  more than 0.02. The owner reversed the ruling
   against leaning on an AR on 2026-12-01 for training ("might as well try it"), so distillation
   is running. Still open there: which teacher (1B same-text AR, used now, or the 10B AR), what to
   do where the teacher loops (dataset's answer kept now; drop, or both answers), and greedy or
@@ -2851,8 +2860,9 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
   gains +0.012 ROUGE-L, and worsens doubled words. A second seed is about $17 on Spot.
 - The speed benchmark rebuild the second review asked for (length and batch sweep, fixed against
   adaptive NCM, speed against quality plot): not started.
-- How to treat the AR's looping answers in the headline: at 2B ROUGE-L and the judge disagree on
-  which model is ahead.
+- How to treat the AR's looping answers in the headline: most of that looping was the benchmark
+  bug (20% of 1B answers ran to the limit before, 7% to 8% now), so this question is likely
+  moot; the 2B rerun (`ar-rebench-b`) will say.
 - The P Spot quota is 8 vCPUs; a request for 96 would allow a Spot p4d (about $15/h against about
   $22/h on demand). The cloud key cannot file quota requests, so it has to come from the laptop
   profile.
