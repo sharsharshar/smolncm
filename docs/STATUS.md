@@ -69,6 +69,19 @@ More judge figures from `judge-fix-a` (05:05 Central): plain NCM against correct
 0.19 [0.17, 0.20] (NCM wins 4%, AR 68%); rollout + guidance 1.5 against corrected seed 1, 0.21
 (NCM wins 5%, AR 65%), so the best NCM setting moves the judge by 0.01 to 0.02 here too.
 
+Corrected 2B AR, seed 0 (`ar-rebench-b`, 05:11 Central): ROUGE-L 0.304 [0.296, 0.313] against
+0.204 as benchmarked before (+0.100 [+0.093, +0.108]); precision / recall 0.356 / 0.303, doubled
+words 0.9%, runs to the limit 7% (was 39%), by length 0.549 / 0.347 / 0.311 / 0.257. The 2B NCM
+(seed 0, 12 levels) is 0.061 [0.055, 0.067] behind it. So the 2B result recorded below, NCM
+ahead by 0.041 because the AR "loops", was the bug entirely; do not quote it. Corrected AR by
+pretraining text, seed 0: 600M 0.294, 1B 0.298, 2B 0.304 (2B minus 1B +0.006 [+0.002, +0.011],
+2B minus 600M +0.010 [+0.005, +0.015]), 10B 0.297 with its own SFT recipe. In words: the AR
+gains a little with more text up to 2B, about a hundredth of ROUGE-L, and the NCM's deficit is
+0.05 to 0.06 at every size.
+
+The judge on the fix itself (`judge-fix-a`): it prefers the corrected 1B AR seed 1 to the same
+model's old answers 0.63 [0.61, 0.65] (wins 42%, loses 15%, 43% split).
+
 The check on the fix: the rerun's answers are the same text as the distillation teacher's on
 1,500 of 1,500 questions, with the same token counts and the same hit-limit flags. The teacher
 and the fixed benchmark now agree, so the teacher answers are the 1B AR as trained.
