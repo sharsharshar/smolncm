@@ -1,5 +1,27 @@
 # Status (updated 2026-12-02)
 
+## Read this first: every AR benchmark so far hid the AR's start token (found 00:50 Central 2026-12-02)
+
+The benchmark called the AR's `generate()` without an attention mask. The start token in front of
+every question has ID 0, the same ID as PAD, and the library, left to guess, treats every 0 as
+padding and hides it. Training always showed the start token. So every AR answer in this file
+(all sizes, both seeds, the loop guards, the sampled AR, the judge pairings, the AR's speed and
+its share of answers that run to the limit) was produced by an AR answering under a condition it
+was never trained for. The NCM is not affected: it does not go through `generate()`.
+
+How it was found: the distillation teacher passes a mask of ones, and its answers on the 1,500
+benchmark questions did not match the saved benchmark answers (1.9% the same). On the real 1B AR
+(seed 1), run locally: without a mask the saved benchmark answers come back exactly (8 of 8
+questions), with the mask the teacher's answers come back exactly (8 of 8). With the start token
+visible this AR runs to the 512-token limit on 6.6% of the benchmark questions, against 20.3% as
+benchmarked, so the looping that the AR sections below discuss is at least partly this bug.
+
+Fixed in `smolncm/bench.py` (`ar_answer`) and `scripts/sample_answers.py`, commit 15c4d2a, with a
+test. Not yet known: the corrected ROUGE-L and judge figures. `ar-rebench-a` (A10G, launched
+00:58 Central) reruns the 1,500 questions for the 1B and 600M ARs, both seeds; 2B and 10B follow
+when a machine frees up. Until those are in, read every NCM-against-AR gap below as too kind to
+the NCM by an unknown amount.
+
 ## Where things stand (2026-11-27)
 
 At equal pretraining text and the same SFT recipe, NCM trails the AR on ROUGE-L by 0.013
@@ -1574,9 +1596,16 @@ shortest prompt first; a finished chunk is skipped, so machines share the work a
 resumes), `scripts/build_distilled_sft.py`, `tests/test_distill.py`. A batch holds prompts of one
 length only, so nothing is padded and a batched answer should be the answer the AR gives alone.
 
-The check that proves that: on the 1,500 benchmark questions, the teacher's validation answers
-must equal the answers saved by this AR's benchmark run (`runs/kd-t1b-a/val-check.txt`).
-Not run yet at 00:40 Central 2026-12-02: the last validation chunk is still being answered.
+The check that was meant to prove that: on the 1,500 benchmark questions, the teacher's
+validation answers must equal the answers saved by this AR's benchmark run
+(`runs/kd-t1b-a/val-check.txt`). It came back at 00:44 Central 2026-12-02 and failed: "same
+text 1.9%, same hit-limit flag 79.5%, teacher hit the limit on 6.8% of 23401 val questions". The
+cause is in the benchmark, not the teacher (see the note at the top of this file): the benchmark
+hid the AR's start token, the teacher shows it, as training did. With the benchmark call fixed,
+the real model gives the teacher's answers token for token (8 of 8 questions run locally). So the
+teacher answers stand, and they come from the AR run the way it was trained, which loops a third
+as often. The full form of the check, the fixed benchmark's 1,500 answers against the teacher's,
+runs in `ar-rebench-a`.
 
 Pace and cost, corrected. I first quoted 3 to 5 hours and $6 to $10; that was wrong. Short prompts
 go at about 10 minutes per chunk on an A10G (1,600 to 2,200 answer tokens per second). Long
@@ -1584,8 +1613,8 @@ prompts are far slower, because few questions share a prompt length and the batc
 or two rows: chunk 108 of 109 (prompts of 477 to 786 tokens) took 58 minutes at 203 tokens per
 second. The whole set is about 29 machine-hours, about $30 on demand. Five A10Gs are on it:
 `kd-t1b-a` and `-b` from the short end (8 h caps), `-c` and `-d` from the long end (7 h caps),
-and `-e` from chunk 60 upward (7 h cap, launched 00:33 Central 2026-12-02; it fetches the others'
-finished chunks before each of its own). Expected finish about 06:30 to 07:30 Central; whatever
+and `-e` from chunk 60 upward (launched 00:33 Central 2026-12-02, stopped at 00:53 after two
+chunks to free its slot for `ar-rebench-a`). Expected finish about 07:30 to 08:00 Central; whatever
 is missing when the caps pass is finished by relaunching with `--from-chunk` and the same
 fetch-first loop. The teacher runs to the limit on 6% to 9% of the training questions.
 
