@@ -145,6 +145,7 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | guidance 1.5 / 2.0 on the pass + repair rollout model, 12 levels (twice the passes) | plain SFT, no guidance, NCM 1B large, 12 levels | +0.020 [+0.017, +0.023] / +0.014 [+0.011, +0.018]; over the rollout model alone +0.008 [+0.005, +0.011] / +0.003 [+0.000, +0.005]; doubled words 8.9% / 9.9%, length 1.14x / 1.17x; perplexity 45.1 / 47.0 against 46.6; NCM ahead of the AR seed mean by 0.007 [0.001, 0.013] / 0.002 [-0.004, +0.008]; judge (2.0) vs AR seed 0 0.35, vs plain 0.53 | judge-r2b |
 | rollout SFT, picks from one extra pass, graded on the true code, 12 levels | plain SFT, NCM 1B large, 12 levels | +0.005 [+0.003, +0.008]; true length +0.005 [+0.002, +0.008]; doubled words 5.9% to 9.6%; perplexity 53.4 against 46.6; behind the repairing-code run by 0.006 [0.004, 0.009]; AR seed mean ahead by +0.007 [+0.001, +0.013] | gen-roll-pt |
 | rollout SFT, picks from full generation, graded on the repairing code, 12 levels | plain SFT, NCM 1B large, 12 levels | -0.039 [-0.042, -0.035]; doubled words 31.5%; perplexity 103 | gen-roll-gr |
+| rollout SFT, picks from full generation, graded on the true code, 12 levels | plain SFT, NCM 1B large, 12 levels | -0.046 [-0.050, -0.043]; true length -0.051 [-0.055, -0.048]; doubled words 36.5%; perplexity 97.9 | gen-roll-gt |
 | guidance 1.5 / 2.0 at inference, 12 levels (twice the passes) | no guidance, NCM 1B large, 12 levels | +0.011 [+0.009, +0.014] / +0.013 [+0.010, +0.015]; doubled words 5.9% to 6.7% / 7.1%, length 1.07x to 1.13x / 1.15x; perplexity 39.6 / 37.7 against 46.6; judge (2.0) vs the AR seeds 0.34 / 0.33 against 0.33 / 0.31, vs plain 0.53 | yardstick, yardstick2 |
 | running average of the weights during SFT, decay 0.99 / 0.995 | last weights of the same run (identical to gen-sft-big), 12 levels | +0.000 [-0.002, +0.003] / -0.001 [-0.003, +0.001]; perplexity 45.8 / 46.1 against 46.6 | gen-ema |
 | SFT corruption sliding 0.65 to 0.10 | 0.65 to 0.35, NCM 1B large, 12 levels | -0.000 [-0.002, +0.002]; perplexity 48.0 against 46.6 | gen-corr-low |
@@ -1719,7 +1720,7 @@ there is no BERTScore at 2B and no `report.json` on S3 for these four.
 
 Not done: a sampled 2B AR; BERTScore at 2B.
 
-### Rollout training, first two of four (`gen-roll-pr`, `gen-roll-gr`, finished 13:16 Central 2026-12-01, exit 0)
+### Rollout training, all four runs (`gen-roll-pr`, `gen-roll-gr`, `gen-roll-pt`, `gen-roll-gt`; last finished 03:50 Central 2026-12-02)
 
 Owner, 2026-11-30: "let's try these", with both feeds and both targets ("both, compare"). SFT
 of the 1B generator with levels 5 to 11 fed the model's own greedy picks in place of true codes
@@ -1744,6 +1745,7 @@ The check stated beforehand: perplexity below the plain NCM's 46.6 with ROUGE-L 
 | pass + repair (`gen-roll-pr`) | 0.254 | +0.012 [+0.009, +0.014] | 0.264, +0.009 [+0.006, +0.012] | 0.259 / 0.272 | 8.6% | 49.8 | 1.08x |
 | pass + true (`gen-roll-pt`) | 0.248 | +0.005 [+0.003, +0.008] | 0.260, +0.005 [+0.002, +0.008] | 0.256 / 0.264 | 9.6% | 53.4 | 1.07x |
 | generate + repair (`gen-roll-gr`) | 0.204 | -0.039 [-0.042, -0.035] | 0.215 | 0.214 / 0.212 | 31.5% | 103 | 1.10x |
+| generate + true (`gen-roll-gt`) | 0.196 | -0.046 [-0.050, -0.043] | 0.204, -0.051 [-0.055, -0.048] | 0.212 / 0.201 | 36.5% | 97.9 | 1.06x |
 
 Against the 1B AR seed mean, `gen-roll-pr` trails by +0.001 [-0.005, +0.007] (plain: +0.013).
 On the 1,036 questions where neither 1B AR loops: plain 0.252, `gen-roll-pt` 0.256,
@@ -1767,6 +1769,15 @@ In words:
   picks helps a little by itself, and asking it to repair what it was fed is where most of the
   gain comes from. Neither target improves fluency. This also says the repairing target is not
   what broke the full-generation run; that points at the feed, which `gen-roll-gt` will confirm.
+- `gen-roll-gt` confirms it (finished 03:50 Central 2026-12-02, exit 0; on demand g6e.xlarge for
+  5.4 hours after two Spot interruptions, about $10, instance ended itself). Fed its own
+  level-by-level generation and graded on the true code, the model loses 0.046 ROUGE-L, more
+  than a third of adjacent words are doubled and the text is twice as unpredictable as the
+  plain model's. That is the same breakage as with the repairing code (0.008 worse still,
+  [0.006, 0.010]), so the cause is the feed: a canvas generated from scratch is too far from
+  the true answer for the true code, or its repair, to be a learnable target at this model
+  size. Of the four runs only the one-extra-pass feed helps, and the repairing code is its
+  better target. All four are done.
 
 Judge and guidance on `gen-roll-pr` (`judge-r2b`, finished 16:57 Central 2026-12-01):
 
@@ -1799,7 +1810,7 @@ In words:
   So ROUGE-L parity is reached on content overlap, not on how the answers read. Guidance 1.5 on
   the rollout model was not judged.
 
-Not done yet: `gen-roll-gt`; the judge on guidance 1.5; a second seed; rollout in
+Not done yet: the judge on guidance 1.5; a second seed; rollout in
 pretraining.
 
 ### An outside review, and what was run from it (2026-11-30 and 2026-12-01)
