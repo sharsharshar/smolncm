@@ -169,8 +169,11 @@ the judge prefers it 0.21 against that AR. Counting every code equally in the SF
 the ROUGE-L gap or moved the judge by more than 0.02. Distillation from the 1B AR (`gen-kd`;
 owner, 2026-12-01: "well if training based on an AR is the only way out might as well try it?")
 is the first change that helps everywhere at once: +0.014 [+0.011, +0.018] ROUGE-L at no cost at
-inference, perplexity 46.6 to 26.2, doubled words 5.9% to 4.7%; it leaves the NCM 0.041 behind
-the AR that taught it (judge: `judge-kd`, running). Every result below is on the same 1,500 validation
+inference, perplexity 46.6 to 26.2, doubled words 5.9% to 4.7%, and the judge prefers it to the
+plain NCM 0.54 to 0.46 and moves from 0.19 to 0.23 against the AR. It leaves the NCM 0.041 behind
+the AR that taught it. Guidance 1.5 on the distilled model reaches 0.267, the best NCM score so
+far and 0.031 behind the AR, at twice the passes, but the judge does not prefer the guided
+answers (0.51 against unguided, 0.23 against the AR). Every result below is on the same 1,500 validation
 questions (seed 0), scored with `scripts/score_answers.py`.
 
 ### Results table for the paper
@@ -234,7 +237,8 @@ old AR answers with old AR answers; the loop guards have not been redone, the sa
 | rollout SFT, picks from one extra pass, graded on the true code, 12 levels | plain SFT, NCM 1B large, 12 levels | +0.005 [+0.003, +0.008]; true length +0.005 [+0.002, +0.008]; doubled words 5.9% to 9.6%; perplexity 53.4 against 46.6; behind the repairing-code run by 0.006 [0.004, 0.009]; AR seed mean ahead by +0.007 [+0.001, +0.013] | gen-roll-pt |
 | rollout SFT, picks from full generation, graded on the repairing code, 12 levels | plain SFT, NCM 1B large, 12 levels | -0.039 [-0.042, -0.035]; doubled words 31.5%; perplexity 103 | gen-roll-gr |
 | rollout SFT, picks from full generation, graded on the true code, 12 levels | plain SFT, NCM 1B large, 12 levels | -0.046 [-0.050, -0.043]; true length -0.051 [-0.055, -0.048]; doubled words 36.5%; perplexity 97.9 | gen-roll-gt |
-| SFT on the 1B AR's answers in place of the dataset's (sequence-level distillation; teacher AR seed 1, greedy; dataset answer kept where the teacher hit the limit, 7%), 12 levels | plain SFT, NCM 1B large, 12 levels | +0.014 [+0.011, +0.018]; true length +0.012 [+0.008, +0.016]; precision 0.250 to 0.292, recall unchanged; doubled words 5.9% to 4.7%; perplexity 26.2 against 46.6; 0.041 [0.036, 0.046] behind the teacher | gen-kd |
+| SFT on the 1B AR's answers in place of the dataset's (sequence-level distillation; teacher AR seed 1, greedy; dataset answer kept where the teacher hit the limit, 7%), 12 levels | plain SFT, NCM 1B large, 12 levels | +0.014 [+0.011, +0.018]; true length +0.012 [+0.008, +0.016]; precision 0.250 to 0.292, recall unchanged; doubled words 5.9% to 4.7%; perplexity 26.2 against 46.6; 0.041 [0.036, 0.046] behind the teacher; judge 0.54 [0.53, 0.55] vs plain, 0.23 / 0.22 vs the AR seeds (plain 0.19) | gen-kd, judge-kd |
+| guidance 1.5 / 2.0 on the distilled model, 12 levels (twice the passes) | distilled model, no guidance | +0.010 [+0.008, +0.013] / +0.011 [+0.008, +0.014]; recall 0.258 to 0.276 / 0.284; doubled words 4.7% to 5.4% / 5.7%; perplexity 24.4 / 25.3 against 26.2; judge (1.5) 0.51 vs unguided, 0.23 vs the teacher AR (unguided 0.23) | gen-kd-cfg |
 | SFT loss with every code counting equally, 12 levels (pretraining unchanged: every level equal) | plain SFT (every level equal), NCM 1B large, 12 levels | -0.043 [-0.047, -0.039]; precision / recall 0.210 / 0.216; doubled words 5.9% to 6.8%; perplexity 53.0 against 46.6 | gen-loss-code |
 | guidance 1.5 / 2.0 at inference, 12 levels (twice the passes) | no guidance, NCM 1B large, 12 levels | +0.011 [+0.009, +0.014] / +0.013 [+0.010, +0.015]; doubled words 5.9% to 6.7% / 7.1%, length 1.07x to 1.13x / 1.15x; perplexity 39.6 / 37.7 against 46.6; judge (2.0) vs the AR seeds 0.34 / 0.33 against 0.33 / 0.31, vs plain 0.53 | yardstick, yardstick2 |
 | running average of the weights during SFT, decay 0.99 / 0.995 | last weights of the same run (identical to gen-sft-big), 12 levels | +0.000 [-0.002, +0.003] / -0.001 [-0.003, +0.001]; perplexity 45.8 / 46.1 against 46.6 | gen-ema |
@@ -1801,7 +1805,7 @@ does not move, and the largest gain is on the shortest answers (0.36 to 0.44), w
 model was furthest behind the AR. Its text is much more predictable to an outside model
 (perplexity nearly halved) and it doubles fewer words, where guidance and rollout each bought
 their ROUGE-L with more doubled words. It closes about a quarter of the ROUGE-L gap to the AR
-(0.056 to 0.041); the text is still about four times less predictable than the AR's. It beats
+(0.056 to 0.041); the text is still about three and a half times less predictable than the AR's. It beats
 plain guidance (+0.011 to +0.013 at twice the passes) at no cost at inference, and is 0.005
 under the best setting so far (rollout plus guidance 1.5, 0.262), which it has not been combined
 with.
@@ -1811,8 +1815,44 @@ enters, but the NCM now depends on a trained AR; the distilled set is shorter, s
 make 2.03 passes over it against 1.86; one SFT seed; the three teacher choices in the table above
 are mine.
 
-Judge against both corrected 1B AR seeds and the plain NCM: `judge-kd`, A10G, launched 13:18
-Central, 3 h cap, about $1.50 expected.
+Judge (`judge-kd`, ended 14:16 Central, exit 0, A10G for about an hour, about $1, ended itself;
+same judge and settings):
+
+| pairing | distilled preferred [95%] | distilled wins / other wins / split | BERTScore distilled / other | plain NCM in its place |
+|---|---|---|---|---|
+| distilled vs AR seed 1 (the teacher) | 0.23 [0.21, 0.24] | 6% / 61% / 33% | 0.13 / 0.28 | 0.19 |
+| distilled vs AR seed 0 | 0.22 [0.21, 0.24] | 6% / 62% / 33% | 0.13 / 0.28 | 0.19 |
+| distilled vs plain NCM | 0.54 [0.53, 0.55] | 26% / 17% / 57% | 0.13 / 0.10 | |
+
+In words: the judge agrees with the scores. It prefers the distilled answer to the plain one more
+clearly than it preferred guidance (0.53) or rollout (0.51), and against the AR the NCM moves
+from 0.19 to 0.22-0.23, the first move there larger than 0.02. The AR still wins six questions
+in ten outright and the NCM about one in seventeen.
+
+Guidance on the distilled model (owner, 2026-12-02: "try guidance on the distilled model";
+`gen-kd-cfg`, ended 14:44 Central, exit 0, A10G for 1.4 hours, about $1.40, ended itself).
+Inference only, twice the passes, same 1,500 questions at 12 levels:
+
+| answers | ROUGE-L [95%] | precision / recall | doubled words | length | perplexity | vs unguided distilled, paired |
+|---|---|---|---|---|---|---|
+| distilled, no guidance | 0.257 [0.250, 0.264] | 0.292 / 0.258 | 4.7% | 0.96x | 26.2 | |
+| distilled, guidance 1.5 | 0.267 [0.260, 0.275] | 0.292 / 0.276 | 5.4% | 1.01x | 24.4 | +0.010 [+0.008, +0.013] |
+| distilled, guidance 2.0 | 0.268 [0.261, 0.275] | 0.284 / 0.284 | 5.7% | 1.05x | 25.3 | +0.011 [+0.008, +0.014] |
+| rollout + guidance 1.5 (best before) | 0.262 | 0.259 / 0.290 | 8.9% | 1.07x | | |
+
+Guidance 1.5 against 2.0: -0.001 [-0.003, +0.002], no difference. Teacher minus distilled with
+guidance: 0.031 [0.026, 0.036] at 1.5, 0.030 [0.025, 0.035] at 2.0. Distilled with guidance 2.0
+minus rollout with guidance 1.5: +0.006 [+0.002, +0.010]. Judge on guidance 1.5: against the
+teacher 0.23 [0.22, 0.25] (6% / 61% / 33%; unguided 0.23), against the unguided distilled model
+0.51 [0.50, 0.53] (18% / 16% / 66%); BERTScore 0.14.
+
+In words: guidance stacks with distillation on ROUGE-L, by about the same +0.010 it gives the
+plain model, and again it is recall from longer answers with a few more doubled words. 0.267 is
+the best NCM score so far and the cleanest of the top settings (5.4% doubled words against 8.9%
+for rollout plus guidance), and the gap to the AR is 0.031, down from 0.056. But the judge does
+not see the guided answers as better: 0.51 against the unguided ones and no change against the
+AR. So distillation is what the reader notices; guidance on top buys overlap, not preference,
+at twice the passes. 1.5 is enough: 2.0 adds nothing.
 
 ### The NCM on 2B tokens (`gen-full2b`, finished 12:22 Central 2026-12-01, exit 0; second seed `gen2b-sft-seed1`, 13:30)
 
