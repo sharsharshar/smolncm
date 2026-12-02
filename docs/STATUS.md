@@ -16,19 +16,36 @@ questions), with the mask the teacher's answers come back exactly (8 of 8). With
 visible this AR runs to the 512-token limit on 6.6% of the benchmark questions, against 20.3% as
 benchmarked, so the looping that the AR sections below discuss is at least partly this bug.
 
-First corrected figure (01:15 Central): the teacher's answers on the 1,500 benchmark questions are
-the 1B AR seed 1 with the start token visible. Scored with the paired script, they reach ROUGE-L
-0.298 (precision 0.346, recall 0.299, doubled words 1.2%) against 0.262 as benchmarked, a gain of
-+0.036 [+0.030, +0.042]. Its lead over the plain NCM (0.242) is +0.056 [+0.050, +0.062], not
-+0.019, and the best NCM setting so far (rollout plus guidance 1.5, 0.262) is 0.036 behind it,
-not ahead. In words: the AR, run the way it was trained, mostly stops where it should and repeats
-itself far less, and the NCM is further behind than every section below says.
+Corrected 1B AR, seed 1 (`ar-rebench-a`, in at 02:12 Central, official scorer, same 1,500 questions):
+
+| 1B, 12 levels for the NCM | ROUGE-L | precision / recall | doubled words | repeated bigrams | runs to the limit | by reference length, short to long |
+|---|---|---|---|---|---|---|
+| AR seed 1, start token visible | 0.298 [0.290, 0.306] | 0.346 / 0.299 | 1.1% | 28.0% | 7% | 0.501 / 0.341 / 0.310 / 0.251 |
+| AR seed 1 as benchmarked before | 0.262 [0.254, 0.270] | 0.316 / 0.270 | 3.0% | 41.7% | 20% | 0.496 / 0.274 / 0.278 / 0.221 |
+| NCM plain | 0.242 [0.236, 0.249] | 0.250 / 0.258 | 5.9% | 19.7% | 0% | 0.356 / 0.257 / 0.260 / 0.212 |
+| NCM rollout + guidance 1.5 (best NCM setting) | 0.262 [0.256, 0.269] | 0.259 / 0.290 | 8.9% | 22.5% | 0% | 0.363 / 0.285 / 0.280 / 0.229 |
+
+Paired on the same questions: corrected AR minus old AR +0.036 [+0.030, +0.042]; corrected AR
+minus plain NCM +0.056 [+0.050, +0.062] (was +0.019 [+0.013, +0.025]); minus the rollout model
++0.044 [+0.038, +0.050]; minus rollout + guidance 1.5 +0.036 [+0.030, +0.042]. In words: the AR,
+run the way it was trained, mostly stops where it should and repeats itself far less. The gain
+is on the questions with longer references (0.274 to 0.341 in the second length quarter), which
+is where the old AR ran on to the limit. The NCM is behind in every length quarter, most on the
+shortest answers (0.36 against 0.50), and no NCM setting so far is level with this AR. The AR's
+mean passes per answer fall from 250 to 229, so the NCM's speed lead in passes shrinks a little;
+the timed speed runs (`scripts/benchmark_speed.py` also called `generate()` without a mask) have
+not been redone.
+
+The check on the fix: the rerun's answers are the same text as the distillation teacher's on
+1,500 of 1,500 questions, with the same token counts and the same hit-limit flags. The teacher
+and the fixed benchmark now agree, so the teacher answers are the 1B AR as trained.
 
 Fixed in `smolncm/bench.py` (`ar_answer`) and `scripts/sample_answers.py`, commit 15c4d2a, with a
-test. Not yet known: the official-scorer figures, the other sizes and seeds, and the judge. `ar-rebench-a` (A10G, launched
-00:58 Central) reruns the 1,500 questions for the 1B and 600M ARs, both seeds; 2B and 10B follow
-when a machine frees up. Until those are in, read every NCM-against-AR gap below as too kind to
-the NCM by an unknown amount.
+test. Not yet known: 1B seed 0 and the 600M ARs (`ar-rebench-a`, running, due about 05:30
+Central), the 2B and 10B ARs (next free machine), the sampled AR, and every judge pairing. Until
+those are in, read every NCM-against-AR gap below as too kind to the NCM: by 0.036 at 1B seed 1,
+by an unknown amount elsewhere. The 2B result in particular (NCM ahead by 0.041 because the AR
+"loops") is likely to be this bug and should not be quoted.
 
 ## Where things stand (2026-11-27)
 
