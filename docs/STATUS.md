@@ -44,6 +44,17 @@ answers is a little too kind to the NCM. The timed speed runs (`scripts/benchmar
 not affected: they time a fixed answer length on random prompts that never contain ID 0, so
 nothing was hidden there.
 
+First judge figure against a corrected AR (`judge-fix-a`, 04:26 Central, same judge and settings
+as before): the plain NCM against the corrected 1B AR seed 1 is preferred 0.19 [0.18, 0.20],
+where it was 0.31 against the old answers. The NCM wins 4% of questions outright, the AR 67%,
+28% split. BERTScore: NCM 0.104, AR 0.283. In words: against an AR that stops where it should,
+the judge picks the AR four times in five, and the NCM almost never wins a question clearly.
+
+First corrected 600M figure (seed 0, 04:28 Central): ROUGE-L 0.294 [0.286, 0.302] against 0.260
+as benchmarked before; precision / recall 0.344 / 0.295, doubled words 1.6%, runs to the limit
+9% (was 20%). So the 1B AR (0.298) is now a little above the 600M AR, not below it: "the AR gets
+worse with more text" was the bug.
+
 The check on the fix: the rerun's answers are the same text as the distillation teacher's on
 1,500 of 1,500 questions, with the same token counts and the same hit-limit flags. The teacher
 and the fixed benchmark now agree, so the teacher answers are the 1B AR as trained.
