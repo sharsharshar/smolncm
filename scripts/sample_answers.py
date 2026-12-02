@@ -66,7 +66,9 @@ def main() -> None:
         ncm_s = time.perf_counter() - start
         start = time.perf_counter()
         with torch.no_grad():
-            ids = ar.generate(torch.tensor([[START_ID, *prompt]], device=args.device), max_new_tokens=512, do_sample=False,
+            ar_ids = torch.tensor([[START_ID, *prompt]], device=args.device)
+            # Mask given outright, as in bench.ar_answer: otherwise the start token (ID 0, like PAD) is hidden.
+            ids = ar.generate(ar_ids, attention_mask=torch.ones_like(ar_ids), max_new_tokens=512, do_sample=False,
                               eos_token_id=IM_END_ID, pad_token_id=pad_id)[0, len(prompt) + 1 :].tolist()
         ar_s = time.perf_counter() - start
         ar_answer = ids[: ids.index(IM_END_ID)] if IM_END_ID in ids else ids

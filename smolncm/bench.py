@@ -121,7 +121,9 @@ def ar_answer(model, prompt: Sequence[int], max_new_tokens: int, device: str, re
     sampling = dict(do_sample=True, temperature=temperature, top_p=top_p, top_k=0) if temperature > 0 else dict(do_sample=False)
     if temperature > 0 and seed is not None:
         torch.manual_seed(seed)
-    out = model.generate(ids, max_new_tokens=max_new_tokens, eos_token_id=IM_END_ID,
+    # The mask is given outright: the start token shares ID 0 with PAD, and generate() left to guess
+    # hides every 0 as padding, so the model would answer without the start token it was trained with.
+    out = model.generate(ids, attention_mask=torch.ones_like(ids), max_new_tokens=max_new_tokens, eos_token_id=IM_END_ID,
                          pad_token_id=model.config.pad_token_id or 0, repetition_penalty=repetition_penalty,
                          no_repeat_ngram_size=no_repeat_ngram, **sampling)[0, ids.shape[1]:].tolist()
     if IM_END_ID in out:

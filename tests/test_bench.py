@@ -115,3 +115,26 @@ def test_ar_sampling_is_off_by_default_and_repeats_under_a_seed():
     sample = lambda seed: ar_answer(model, prompt=[5, 6, 7], max_new_tokens=24, device="cpu", temperature=1.5, top_p=0.9, seed=seed)[0]  # noqa: E731
     assert sample(3) == sample(3), "one seed, one answer: a benchmark run can be repeated"
     assert any(sample(seed) != greedy[0] for seed in range(4)), "sampling leaves the greedy path"
+
+
+def test_ar_answer_lets_the_model_see_its_start_token():
+    # The start token and PAD share ID 0. Left to itself, generate() takes every 0 in the input for
+    # padding and hides it, so the AR would answer without the start token it was trained with.
+    torch.manual_seed(0)
+    model = build_ar(ar_config(vocab_size=16, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+                               num_attention_heads=4, num_key_value_heads=2)).eval()
+    prompt = [5, 6, 7, 9, 4]
+    ids = torch.tensor([[0, *prompt]])
+    expected = []
+    with torch.no_grad():
+        for _ in range(12):  # greedy decoding by plain forward passes, every position attended
+            expected.append(int(model(input_ids=ids).logits[0, -1].argmax()))
+            if expected[-1] == 2:
+                break
+            ids = torch.cat([ids, torch.tensor([[expected[-1]]])], dim=1)
+    seen = {}
+    generate = model.generate
+    model.generate = lambda *args, **kwargs: seen.update(kwargs) or generate(*args, **kwargs)
+    tokens, _, _ = ar_answer(model, prompt, max_new_tokens=12, device="cpu")
+    assert seen["attention_mask"].all(), "no position of the prompt may be hidden, the start token least of all"
+    assert tokens == (expected[:-1] if expected[-1] == 2 else expected)
