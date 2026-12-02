@@ -1,4 +1,4 @@
-# Status (updated 2026-12-01)
+# Status (updated 2026-12-02)
 
 ## Where things stand (2026-11-27)
 
@@ -33,8 +33,9 @@ the plain NCM only 0.51 to 0.49, and against the 1B AR seeds the rollout model s
 setting ahead of the greedy 1B AR seed mean on ROUGE-L (by 0.007 [0.001, 0.013]), at twice the
 passes and with 8.9% doubled words; with guidance 2.0 the judge still prefers the AR (NCM 0.35).
 At 2B the judge prefers the AR too, NCM 0.44 over the four seed pairings: 0.38 where the AR
-stops and only 0.54 where it runs to the limit. Running: the two true-code rollout runs and the
-loss-weighting run. Every result below
+stops and only 0.54 where it runs to the limit. Running: the last rollout run (`gen-roll-gt`), the
+loss-weighting run, and the teacher answers for distillation from the 1B AR (owner, 2026-12-01:
+"well if training based on an AR is the only way out might as well try it?"). Every result below
 is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
 
 ### Results table for the paper
@@ -1547,6 +1548,52 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
+### Distillation from the 1B AR: teacher answers under way (started 22:26 Central 2026-12-01)
+
+Owner, 2026-12-01: "well if training based on an AR is the only way out might as well try it?"
+This reverses the earlier ruling against leaning on an AR, for training only. Inference does not
+change, so the speed does not change.
+
+What is being built is sequence-level distillation: the 1B AR answers every one of the 444k SFT
+training questions, and its answers replace the dataset's answers as the canvases the NCM is
+fine-tuned on. Validation during training and the benchmark stay on the dataset's own answers, so
+the scores stay comparable with every other row.
+
+Three choices are mine, because the dialog that asked the owner closed unanswered. Each is the
+owner's to change, and the teacher answers are stored once so the second and third can be changed
+without answering again:
+
+| choice | used | alternatives |
+|---|---|---|
+| teacher | 1B AR, SFT seed 1 (`runs/ar-sft-seed1/sft/model`, ROUGE-L 0.262, the better seed; same pretraining text as the NCM) | the 10B AR from `runs/node-run-1` (stronger, but then the NCM has learned from text it never saw) |
+| where the teacher runs to the 512-token limit | keep the dataset's answer for that question | drop the question; or train on both answers for every question |
+| decoding | greedy, as the AR is benchmarked | sampled (0.6, top-p 0.9), which loops less |
+
+Code: `smolncm/distill.py`, `scripts/distill_answers.py` (answers in chunks of 4,096 questions,
+shortest prompt first; a finished chunk is skipped, so machines share the work and a stopped one
+resumes), `scripts/build_distilled_sft.py`, `tests/test_distill.py`. A batch holds prompts of one
+length only, so nothing is padded and a batched answer should be the answer the AR gives alone.
+
+The check that proves that: on the 1,500 benchmark questions, the teacher's validation answers
+must equal the answers saved by this AR's benchmark run (`runs/kd-t1b-a/val-check.txt`).
+Not run yet at 00:40 Central 2026-12-02: the last validation chunk is still being answered.
+
+Pace and cost, corrected. I first quoted 3 to 5 hours and $6 to $10; that was wrong. Short prompts
+go at about 10 minutes per chunk on an A10G (1,600 to 2,200 answer tokens per second). Long
+prompts are far slower, because few questions share a prompt length and the batches shrink to one
+or two rows: chunk 108 of 109 (prompts of 477 to 786 tokens) took 58 minutes at 203 tokens per
+second. The whole set is about 29 machine-hours, about $30 on demand. Five A10Gs are on it:
+`kd-t1b-a` and `-b` from the short end (8 h caps), `-c` and `-d` from the long end (7 h caps),
+and `-e` from chunk 60 upward (7 h cap, launched 00:33 Central 2026-12-02; it fetches the others'
+finished chunks before each of its own). Expected finish about 06:30 to 07:30 Central; whatever
+is missing when the caps pass is finished by relaunching with `--from-chunk` and the same
+fetch-first loop. The teacher runs to the limit on 6% to 9% of the training questions.
+
+Next: build the set (`--looped reference`), run the standard SFT on it from the 1B pretrained
+generator on an L40S (about 7 hours, about $13 to $16), benchmark at 12 levels against the plain
+NCM (0.242, perplexity 46.6, doubled words 5.9%), read perplexity, and judge against both 1B AR
+seeds and the plain NCM.
+
 ### The NCM on 2B tokens (`gen-full2b`, finished 12:22 Central 2026-12-01, exit 0; second seed `gen2b-sft-seed1`, 13:30)
 
 The third data size: the 1B recipe on 2B tokens of the same mix in one pass (488,280 steps), the
@@ -2681,24 +2728,27 @@ the generator until some small generator writes non-repeating text.
 Spend so far is roughly $20 to $25 of L40S time (about 11 instance hours at about $1.90 to $2.24
 per hour, prices from memory); the cloud key cannot read billing, so check the console for the real figure.
 
-## Next steps, in order (2026-12-01)
+## Next steps, in order (2026-12-02)
 
-1. Waiting for an L40S (both reclaimed on Spot about 21:00 Central 2026-12-01, none free at
-   22:20): `gen-roll-gt` (rollout, full generation, true code; step 1,000 of 1,525, about 6 hours
-   left) and `gen-loss-code` (loss weighting by code; step 600 of 1,525, about 5 hours left).
-   When each ends: score at 12 levels against the plain NCM, read perplexity, complete the
-   rollout section and the ablation rows. A Spot run that is reclaimed resumes from its last
-   checkpoint when relaunched under the same name.
-2. One small judge job when those are in (A10G, about $2): guidance 1.5 on `gen-roll-pr` against
-   both 1B AR seeds, and any true-code rollout run that improves.
-3. 10B tokens when the P quota allows (owner: "in the case we get more p instances, we can do like
+1. Running on demand since about 22:30 and 23:05 Central 2026-12-01 (both were reclaimed on Spot
+   about 21:00): `gen-roll-gt` (rollout, full generation, true code; resumed from step 1,000 of
+   1,525, due about 04:30) and `gen-loss-code` (loss weighting by code; resumed from step 600, due
+   about 04:45). The relaunches cost about $11 and $12 on demand. When each ends: score at 12
+   levels against the plain NCM, read perplexity, complete the rollout section and the ablation rows.
+2. Distillation from the 1B AR (section "Distillation from the 1B AR"): teacher answers on five
+   A10Gs, due about 06:30 to 07:30 Central 2026-12-02 (about $30); then the SFT on an L40S (about
+   $13 to $16), scoring, and the judge.
+3. One judge job when those are in (A10G, about $3): the distilled model against both 1B AR seeds
+   and the plain NCM, guidance 1.5 on `gen-roll-pr` against both 1B AR seeds, and any true-code
+   rollout run that improves.
+4. 10B tokens when the P quota allows (owner: "in the case we get more p instances, we can do like
    10B pretraining like we did with the gb300s"). Plan unchanged: one p4d.24xlarge (8x A100, 96 P
    vCPUs), NCM then AR with the large-batch SFT, about $1,100-1,300, over the $300 daily alert
    while it runs. Still blocked on the quota.
-4. The size series is complete for the paper (600M, 1B, 2B, two SFT seeds each, judge on all four
+5. The size series is complete for the paper (600M, 1B, 2B, two SFT seeds each, judge on all four
    pairings at each size). NCM is flat with more text; the AR degrades.
 
-## Decisions waiting on the owner (2026-12-01)
+## Decisions waiting on the owner (2026-12-02)
 
 - The gentler schedule top (`gen-gtop`): its tokenizer rebuilds 98.4% of answer tokens, under the
   99.0% gate, so the job stopped before the generator. Choices: retrain the tokenizer with two
@@ -2706,10 +2756,12 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
   98.4% tokenizer anyway (about $55), or drop it.
 - What to do about how the answers read. Rollout and guidance together reach the greedy 1B AR on
   ROUGE-L, but the judge still prefers the AR about two to one, and doubled words went up, not
-  down. Nothing tried so far moves the judge by more than 0.02. The routes left that the outside
-  reviews named all lean on an AR (distillation from AR answers, about $35-50; an AR or LM
-  verifier to choose among candidates, about $10 plus batched-candidate code), which the owner
-  ruled out before the causal decoder test; that ruling stands unless the owner reverses it.
+  down. Nothing tried so far moves the judge by more than 0.02. The owner reversed the ruling
+  against leaning on an AR on 2026-12-01 for training ("might as well try it"), so distillation
+  is running. Still open there: which teacher (1B same-text AR, used now, or the 10B AR), what to
+  do where the teacher loops (dataset's answer kept now; drop, or both answers), and greedy or
+  sampled teacher answers. An AR or LM verifier to choose among candidates (about $10 plus
+  batched-candidate code) leans on an AR at inference, which the reversal did not cover.
 - Whether rollout (pass + repair) becomes part of the standard recipe: it costs 2.1x the SFT time,
   gains +0.012 ROUGE-L, and worsens doubled words. A second seed is about $17 on Spot.
 - The speed benchmark rebuild the second review asked for (length and batch sweep, fixed against
