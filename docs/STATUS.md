@@ -82,9 +82,17 @@ What this changes, in words:
 Not yet in (running, all A10G with hour caps): the judge at 600M, 2B and against the 10B AR, and
 perplexity of the corrected AR answers (`judge-fix-b`, launched 05:12 Central, due about 07:45,
 at most $4); the two small-batch ARs of the first results rows (`ar-rebench-d`, launched 05:19,
-due about 07:30, about $2.50); the sampled 1B AR, both seeds (`ar-rebench-e`, launched 05:36,
-due about 07:50, about $2.30). Not rerun: the loop guards, the sampled 600M AR, and the AR side
-of `gap-diag`. Sections below that quote old AR answers carry a notice at their head.
+due about 07:30, about $2.50). Not rerun: the loop guards, the sampled 600M AR, and the AR side
+of `gap-diag`.
+
+Sampled 1B AR, redone (`ar-rebench-e`, ended 07:56 Central, about $2.35): temperature 0.6, top-p
+0.9 scores 0.293 [0.285, 0.301] (seed 0) and 0.295 [0.287, 0.303] (seed 1), against greedy 0.298
+and 0.298: -0.005 [-0.010, -0.001] and -0.003 [-0.008, +0.002], paired. Precision falls (0.347 to
+0.336, 0.346 to 0.331), recall does not move, doubled words 0.8% and 0.6% against 1.1% and 1.2%,
+limit hit on 4% and 3% against 8% and 7%. In words: with the start token visible, sampling still
+buys nothing; it costs a few thousandths, and greedy stays the AR's setting. The old reading
+"sampling halves the AR's run-ons at no cost" was mostly the bug: the corrected greedy AR already
+runs on less than the old sampled one did. Sections below that quote old AR answers carry a notice at their head.
 
 ## Where things stand (2026-12-02)
 
@@ -152,7 +160,8 @@ against an NCM stand. Wherever a row adds a figure "vs the AR" (a gap to the AR 
 judge preference against the AR seeds), that figure used the old AR answers: against the corrected
 1B AR every NCM row is about 0.043 further behind on ROUGE-L, and the judge figures near 0.31 to
 0.35 sit near 0.19 to 0.21 where they have been redone. The loop-guard and sampled-AR rows compare
-old AR answers with old AR answers and have not been redone (sampled: `ar-rebench-e`, running).
+old AR answers with old AR answers; the loop guards have not been redone, the sampled 1B AR has
+(row below).
 
 | ablation | against | change [95%] | source |
 |---|---|---|---|
@@ -182,7 +191,7 @@ old AR answers with old AR answers and have not been redone (sampled: `ar-rebenc
 | running average of the weights during SFT, decay 0.99 / 0.995 | last weights of the same run (identical to gen-sft-big), 12 levels | +0.000 [-0.002, +0.003] / -0.001 [-0.003, +0.001]; perplexity 45.8 / 46.1 against 46.6 | gen-ema |
 | SFT corruption sliding 0.65 to 0.10 | 0.65 to 0.35, NCM 1B large, 12 levels | -0.000 [-0.002, +0.002]; perplexity 48.0 against 46.6 | gen-corr-low |
 | SFT corruption at one random rate per example (0 to 1), level 1 clean | 0.65 to 0.35, NCM 1B large, 12 levels | -0.010 [-0.012, -0.007]; perplexity 65.0 against 46.6 | gen-corr-rand |
-| AR sampled at temperature 0.6, top-p 0.9 (1B seed 0 / 1, 600M seed 0 / 1) | greedy, same model | -0.002 [-0.007, +0.004] / -0.002 [-0.008, +0.003] / -0.003 [-0.008, +0.002] / -0.005 [-0.010, +0.001]; hits the limit 10-14% against 17-20% | yardstick |
+| AR sampled at temperature 0.6, top-p 0.9 (1B seed 0 / 1, 600M seed 0 / 1) | greedy, same model | -0.002 [-0.007, +0.004] / -0.002 [-0.008, +0.003] / -0.003 [-0.008, +0.002] / -0.005 [-0.010, +0.001]; hits the limit 10-14% against 17-20% (old answers, start token hidden). Redone 2026-12-02, 1B seed 0 / 1 only: -0.005 [-0.010, -0.001] / -0.003 [-0.008, +0.002]; hits the limit 4% / 3% against 8% / 7% | yardstick, ar-rebench-e |
 | true length given to level 0 (200 questions) | level 0's guess, NCM 1B small | +0.006 overall, +0.05 on one-region answers | len-oracle |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 1B seed 0) | no guard | -0.002 [-0.006, +0.003] / -0.031 [-0.036, -0.025] / -0.013 [-0.018, -0.009] | ar-guard |
 | AR loop guard: repetition penalty 1.1 / 1.2 / 4-gram block (AR 600M seed 0) | no guard | +0.001 [-0.003, +0.006] / -0.027 [-0.032, -0.021] / -0.012 [-0.016, -0.007] | ar-guard |
