@@ -87,6 +87,23 @@ seed means: +0.005 [+0.001, +0.008]. `ar-rebench-a` ended itself after 4.6 hours
 The judge on the fix itself (`judge-fix-a`): it prefers the corrected 1B AR seed 1 to the same
 model's old answers 0.63 [0.61, 0.65] (wins 42%, loses 15%, 43% split).
 
+`judge-fix-a` complete (finished 05:42 Central 2026-12-02, exit 0, A10G for 1.75 hours, about
+$1.80, instance ended itself). NCM at 12 levels against the corrected 1B ARs:
+
+| pairing | NCM preferred [95%] | NCM wins / AR wins / split | BERTScore NCM / AR | before the fix |
+|---|---|---|---|---|
+| NCM seed 0 vs AR seed 0 | 0.19 [0.17, 0.20] | 4% / 68% / 28% | 0.10 / 0.28 | 0.33 |
+| NCM seed 0 vs AR seed 1 | 0.19 [0.18, 0.20] | 4% / 67% / 28% | 0.10 / 0.28 | 0.31 |
+| NCM seed 1 vs AR seed 0 | 0.18 [0.17, 0.19] | 4% / 69% / 27% | 0.10 / 0.28 | |
+| NCM seed 1 vs AR seed 1 | 0.19 [0.18, 0.21] | 4% / 67% / 29% | 0.10 / 0.28 | |
+| mean of the four | 0.19 | | | 0.31 |
+| rollout + guidance 1.5 vs AR seed 1 | 0.21 [0.19, 0.22] | 5% / 65% / 30% | 0.10 / 0.28 | not judged |
+| corrected AR seed 1 vs its old answers | 0.63 [0.61, 0.65] for the corrected | 42% / 15% / 43% | 0.28 / 0.16 | |
+
+In words: against the AR as trained the judge picks the AR about four times in five, the NCM
+wins about one question in twenty-five outright, and the two NCM seeds and two AR seeds agree to
+within 0.01. BERTScore for the AR rises from 0.16 to 0.28 with the fix; the NCM's is 0.10.
+
 The check on the fix: the rerun's answers are the same text as the distillation teacher's on
 1,500 of 1,500 questions, with the same token counts and the same hit-limit flags. The teacher
 and the fixed benchmark now agree, so the teacher answers are the 1B AR as trained.
