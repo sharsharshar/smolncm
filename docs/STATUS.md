@@ -1630,7 +1630,7 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
-### Distillation from the 1B AR: teacher answers under way (started 22:26 Central 2026-12-01)
+### Distillation from the 1B AR: teacher answers done 05:12 Central 2026-12-02, SFT waiting for an L40S
 
 Owner, 2026-12-01: "well if training based on an AR is the only way out might as well try it?"
 This reverses the earlier ruling against leaning on an AR, for training only. Inference does not
@@ -1671,12 +1671,13 @@ Pace and cost, corrected. I first quoted 3 to 5 hours and $6 to $10; that was wr
 go at about 10 minutes per chunk on an A10G (1,600 to 2,200 answer tokens per second). Long
 prompts are far slower, because few questions share a prompt length and the batches shrink to one
 or two rows: chunk 108 of 109 (prompts of 477 to 786 tokens) took 58 minutes at 203 tokens per
-second. The whole set is about 29 machine-hours, about $30 on demand. Five A10Gs are on it:
-`kd-t1b-a` and `-b` from the short end (8 h caps), `-c` and `-d` from the long end (7 h caps),
-and `-e` from chunk 60 upward (launched 00:33 Central 2026-12-02, stopped at 00:53 after two
-chunks to free its slot for `ar-rebench-a`). Expected finish about 07:30 to 08:00 Central; whatever
-is missing when the caps pass is finished by relaunching with `--from-chunk` and the same
-fetch-first loop. The teacher runs to the limit on 6% to 9% of the training questions.
+second. The whole set took about 26 machine-hours on A10Gs, about $26 on demand: `kd-t1b-a` and `-b`
+from the short end and `-c` and `-d` from the long end (22:27 and 23:06 Central 2026-12-01),
+`-e` for 20 minutes (stopped to free its slot for `ar-rebench-a`), and two finishers `-f` and
+`-g` on the last ten chunks (04:33 to 05:12 Central 2026-12-02), launched when `-b` and `-d` ran
+out of work and were stopped. All 109 chunks were complete at 05:12; `runs/kd-t1b-f/train` holds
+the full set. Every teacher machine has ended. The first SFT launch (05:15) found no L40S on
+demand in any zone, so a loop retries every three minutes.
 
 Next: build the set (`--looped reference`), run the standard SFT on it from the 1B pretrained
 generator on an L40S (about 7 hours, about $13 to $16), benchmark at 12 levels against the plain
