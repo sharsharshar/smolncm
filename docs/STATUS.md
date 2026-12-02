@@ -79,6 +79,11 @@ pretraining text, seed 0: 600M 0.294, 1B 0.298, 2B 0.304 (2B minus 1B +0.006 [+0
 gains a little with more text up to 2B, about a hundredth of ROUGE-L, and the NCM's deficit is
 0.05 to 0.06 at every size.
 
+Corrected 600M AR, seed 1 (05:33 Central): 0.292 [0.284, 0.300] against 0.268 before; seeds
+differ by 0.002 [-0.004, +0.007]. Seed means, AR minus NCM, paired: 600M +0.054 [+0.049, +0.059]
+(recorded before as +0.025), 1B +0.056 [+0.050, +0.061] (before +0.013). AR 1B minus AR 600M,
+seed means: +0.005 [+0.001, +0.008]. `ar-rebench-a` ended itself after 4.6 hours, about $4.60.
+
 The judge on the fix itself (`judge-fix-a`): it prefers the corrected 1B AR seed 1 to the same
 model's old answers 0.63 [0.61, 0.65] (wins 42%, loses 15%, 43% split).
 
