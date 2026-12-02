@@ -55,6 +55,20 @@ as benchmarked before; precision / recall 0.344 / 0.295, doubled words 1.6%, run
 9% (was 20%). So the 1B AR (0.298) is now a little above the 600M AR, not below it: "the AR gets
 worse with more text" was the bug.
 
+Corrected 10B AR (`ar-rebench-c`, 05:07 Central; A10G for 1.1 hours, about $1.20, instance ended
+itself): ROUGE-L 0.297 [0.289, 0.305] against 0.285 as benchmarked before (+0.012 [+0.008,
++0.016]); precision / recall 0.358 / 0.293, doubled words 0.8%, runs to the limit 8% (was 12%),
+by length 0.537 / 0.333 / 0.308 / 0.251. It is level with the corrected 1B ARs (1B minus 10B
++0.001 [-0.005, +0.006], either seed) and 0.055 [0.049, 0.061] ahead of the plain NCM. In words:
+with the bug gone, ten times the pretraining text buys the AR nothing on this benchmark. 600M
+(0.294, one seed so far), 1B (0.298) and 10B (0.297) sit within each other's intervals, so the 10B
+AR is not a ceiling above the 1B AR, and the AR side of the size series is flat, as the NCM
+side is (0.239 / 0.242 / 0.243). The benchmark looks limited by the SFT, not by pretraining text.
+
+More judge figures from `judge-fix-a` (05:05 Central): plain NCM against corrected AR seed 0,
+0.19 [0.17, 0.20] (NCM wins 4%, AR 68%); rollout + guidance 1.5 against corrected seed 1, 0.21
+(NCM wins 5%, AR 65%), so the best NCM setting moves the judge by 0.01 to 0.02 here too.
+
 The check on the fix: the rerun's answers are the same text as the distillation teacher's on
 1,500 of 1,500 questions, with the same token counts and the same hit-limit flags. The teacher
 and the fixed benchmark now agree, so the teacher answers are the 1B AR as trained.
