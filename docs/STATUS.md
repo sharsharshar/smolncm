@@ -163,10 +163,10 @@ the guided answer to the plain one 0.53 to 0.47. Rollout training with one extra
 repairing code gains +0.012 ROUGE-L with more doubled words, and the judge prefers it to the
 plain NCM only 0.51 to 0.49; with full generation as the feed it breaks the model on either
 target (`gen-roll-gr`, `gen-roll-gt`). Guidance 1.5 on the rollout model reaches 0.262, the best
-NCM setting so far, at twice the passes and with 8.9% doubled words: 0.036 behind the 1B AR, and
-the judge prefers it 0.21 against that AR. Counting every code equally in the SFT loss loses
-0.043 (`gen-loss-code`). So nothing tried at inference or in SFT has closed more than a third of
-the ROUGE-L gap or moved the judge by more than 0.02. Distillation from the 1B AR (`gen-kd`;
+setting without an AR teacher, at twice the passes and with 8.9% doubled words: 0.036 behind the
+1B AR, and the judge prefers it 0.21 against that AR. Counting every code equally in the SFT loss loses
+0.043 (`gen-loss-code`). So nothing tried at inference or in SFT without a teacher has closed more
+than a third of the ROUGE-L gap or moved the judge by more than 0.02. Distillation from the 1B AR (`gen-kd`;
 owner, 2026-12-01: "well if training based on an AR is the only way out might as well try it?")
 is the first change that helps everywhere at once: +0.014 [+0.011, +0.018] ROUGE-L at no cost at
 inference, perplexity 46.6 to 26.2, doubled words 5.9% to 4.7%, and the judge prefers it to the
