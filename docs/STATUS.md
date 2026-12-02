@@ -758,6 +758,10 @@ Next after these: retrain the 15-level tokenizer for the full 30,000 steps (it s
 
 ### First benchmark against AR (job `ar-small`, finished 15:14 Central, exit 0, instance terminated)
 
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
+
 200 validation questions, ROUGE-L against the reference, one L40S. NCM = `gen-interp18` (8
 layers, 15-level schedule, 295M pretraining tokens, 12M SFT tokens). AR = the first run's full
 model (30 layers, about 10B tokens), so this is the ceiling, not a fair opponent.
@@ -803,6 +807,10 @@ step 1,000. `gen-sftlong` is still waiting for an L40S. Background launch loops 
 while a turn is active, so launches are retried at each check-in.
 
 ### NCM against the same-size AR (job `ar-small3`, finished 17:48 Central, exit 0, instance terminated)
+
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
 
 Same 200 validation questions. Both models: 8 layers, the same 150M-token documents for 18,000
 pretraining steps, the same 1,500-step SFT (12M tokens). AR has 56.6M parameters, NCM 78M (NCM
@@ -880,6 +888,10 @@ its first variant.
 small AR with the 12,000-step SFT, then the benchmark against the long-SFT NCM.
 
 ### The fair comparison with the long SFT (job `ar-sftlong`, finished 21:41 Central, exit 0, instance terminated)
+
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
 
 Both models: 8 layers, the same 150M-token documents for 18,000 pretraining steps, the same SFT
 of 12,000 steps at 8,192 tokens (98M tokens). Same 200 questions, timed on an A10G.
@@ -1251,6 +1263,10 @@ benchmark by about 21:30 Central today, about 12 hours and $22 in all.
 
 ### Full AR on the same 1B tokens (`ar-full1b`, finished 22:20 Central 2026-11-24)
 
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
+
 The 30-layer AR (135M) on the same 1B documents as `gen-full1b`, same recipe: 244,140 pretraining
 steps at 4,096 tokens per batch, 48,000 SFT steps at 2,048. Both finished every step. Benchmarked
 against the 1B NCM on the same 200 questions on an L40S.
@@ -1296,6 +1312,10 @@ in g6e.xlarge size was free, so it runs on a g6e.2xlarge (same GPU, more CPU, ab
 15-hour cap; expected about 9 hours and $20.
 
 ### Full AR on the same 600M tokens: result (`ar-full600`, finished 20:22 Central 2026-11-25)
+
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
 
 Both stages finished every step (146,000 pretraining at 4,096, 48,000 SFT at 2,048). Benchmarked
 against the 600M NCM on the same 200 questions.
@@ -1508,6 +1528,10 @@ since a better-trained model may place the end better under either scheme.
 
 ### Fewer levels, and the AR with large-batch SFT (`eval-a`, finished 00:29 Central 2026-11-27, exit 0)
 
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
+
 One Spot L40S, about 1.5 hours, about $1.50; the instance ended itself. Same 1,500 questions.
 
 Fewer levels without retraining: the 1B NCM stopped after its first K levels and decoded from there
@@ -1563,6 +1587,10 @@ reaches 3.1x at batch 64 but costs 0.010 ROUGE-L. Random weights, so answer leng
 quality is not measured here.
 
 ### The 600M AR with large-batch SFT (`ar600-sft-big`, finished 03:42 Central 2026-11-27, exit 0)
+
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
 
 The 600M-token AR fine-tuned with the standard recipe (131,072 tokens x 1,525 steps, all steps
 finished), then the 1,500 questions in four shards. One Spot A10G, about 4.7 hours, about $4; the
@@ -1727,6 +1755,10 @@ doubled words 5.9%) and the teacher (0.298), read perplexity, and judge against 
 
 ### The NCM on 2B tokens (`gen-full2b`, finished 12:22 Central 2026-12-01, exit 0; second seed `gen2b-sft-seed1`, 13:30)
 
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
+
 The third data size: the 1B recipe on 2B tokens of the same mix in one pass (488,280 steps), the
 15-level tokenizer, then the standard large-batch SFT, seeds 0 and 1. One on-demand L40S for 108.7
 hours (about $202) and one on-demand g6e.2xlarge for 7.1 hours for the second seed (about $16);
@@ -1883,6 +1915,10 @@ pretraining.
 
 ### An outside review, and what was run from it (2026-11-30 and 2026-12-01)
 
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
+
 The owner passed on two outside reviews of this file. What was checked, by claim:
 
 - Right, and acted on: the AR's drop from 600M to 1B (`ar-audit` below, headline corrected); the
@@ -2028,6 +2064,10 @@ on this tokenizer anyway (about $55), or drop it.
 
 ### The AR gets worse with more pretraining text (`ar-audit`, 2026-11-30, saved answers and logs only)
 
+Withdrawn 2026-12-02: this finding was the benchmark bug (start token hidden, see the top of this
+file). Benchmarked as trained, the AR scores 0.294 at 600M, 0.298 at 1B and 0.304 at 2B (seed 0),
+so it gains a little with more text. Nothing below should be quoted.
+
 An outside review the owner passed on, 2026-11-30, pointed out that the headline read the smaller
 gap at 1B as NCM catching up. Checked on the saved large-batch SFT answers (same 1,500 questions):
 
@@ -2053,6 +2093,10 @@ on the same documents is the other check. The AR ceiling model (about 10B tokens
 recipe) scores 0.285 with 12% at the limit, so more text does not have to hurt.
 
 ### A causal decoder for the words (`causal-dec`, finished 01:03 Central 2026-11-30, exit 0): fluency or content, not both
+
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
 
 Owner, 2026-11-29, on the options in the `gap-diag` section below: "i dont like these solutions--
 all of them involve either doing a speed decrease or relying on an AR for distilling. maybe try 1".
@@ -2138,6 +2182,10 @@ judge numbers quoted are at 15 levels, the decoder's at 12 or fewer.
 
 ### Where the gap to the AR arises (`gap-diag`, finished 21:18 Central 2026-11-29, exit 0)
 
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
+
 Owner, 2026-11-29: 12-level training and length are settled; "do some research and see how to
 figure out where to close the gap and get comparable performance to the AR". Free analysis of the
 saved 1B answers first, then one job (on-demand g6e.2xlarge, no g6e.xlarge free, 45 minutes, about
@@ -2222,6 +2270,10 @@ Also to decide: how the AR's loops are treated in the comparison (a third of que
 at 2B), since they move the headline gap more than any NCM change so far.
 
 ### The AR on 2B tokens (`ar-full2b`, finished 04:30 Central 2026-11-29, exit 0): worse than at 1B, unexplained
+
+Explained 2026-12-02: the fall was the benchmark bug (start token hidden, see the top of this
+file). Benchmarked as trained, the 2B AR seed 0 scores 0.304, not 0.204, and runs to the limit on
+7% of questions, not 39%. Nothing below should be quoted.
 
 The 1B AR's recipe on the 2B tokens the NCM sees (`gen-full2b`'s documents), one pass, 488,280
 steps, then the large-batch SFT with seeds 0 and 1 and the 1,500 questions. One on-demand L40S,
@@ -2369,6 +2421,10 @@ ceiling on any length fix here is the true-length run, +0.013 at 12 levels.
 
 ### Judge on the cross-seed pairs (`judge-cross`, finished 00:49 Central 2026-11-28, exit 0)
 
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
+
 Same judge and settings as `judge-seed1`, on the two pairings it left out at each size: NCM seed
 0 against AR seed 1 and NCM seed 1 against AR seed 0. No on-demand L40S was free, so one
 on-demand A10G, about 1.2 hours, about $1.30; the instance ended itself.
@@ -2391,6 +2447,10 @@ one at both sizes, and the 600M gap is not visibly wider than the 1B one to the 
 ROUGE-L (0.025 against 0.013). First-position lean 0.17-0.21, inside the earlier range.
 
 ### Judge on the second seeds (`judge-seed1`, finished 20:25 Central 2026-11-27, exit 0)
+
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
 
 Same judge and settings as `judge-big`, on NCM seed 1 against AR seed 1 at each size. No
 on-demand L40S was free, so one on-demand A10G, about 40 minutes, about $0.70; the instance
@@ -2489,6 +2549,10 @@ example, the end of the answer marked in the target) rather than a different mix
 since it lost on ROUGE-L.
 
 ### Loop guards for the AR (`ar-guard`, finished 15:42 Central 2026-11-27, exit 0)
+
+Superseded 2026-12-02: most of the looping these guards were tried against was the benchmark bug
+(start token hidden, see the top of this file): the 1B ARs run to the limit on 7% to 8% of
+questions as trained, not 18% to 20%. The guards have not been rerun on the corrected benchmark.
 
 Both large-batch ARs (seed 0), the same 1,500 questions, greedy, with Hugging Face's repetition
 penalty (1.1 or 1.2) or a block on repeated 4-grams; both guards also count the question's tokens.
@@ -2645,6 +2709,10 @@ the plan.
 
 ### Second SFT seed for the 1B AR (`ar-sft-seed1`, finished 15:23 Central 2026-11-27, exit 0)
 
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
+
 `ar-sft-big` with `--seed 1` (data order only), same 1,500 questions in four shards. One on-demand
 L40S, about 3.7 hours, about $7; the instance ended itself. Eval loss 1.359 (seed 0: 1.337).
 
@@ -2668,6 +2736,10 @@ for the AR was already seed 0 against seed 0, the AR's weaker seed.
 
 ### Second SFT seed for the 600M AR (`ar600-sft-seed1`, finished 14:00 Central 2026-11-27, exit 0)
 
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
+
 `ar600-sft-big` with `--seed 1` (data order only), same 1,500 questions. One Spot A10G, about 4.6
 hours, about $4; the instance ended itself. Eval loss 1.378 (seed 0: 1.380).
 
@@ -2689,6 +2761,10 @@ paper should report the mean over seeds with the seed spread next to it. Mean of
 seeds: 0.264, against 0.239 for the 600M NCM (its second seed is running).
 
 ### Judge and BERTScore on the large-batch models (`judge-big`, finished 10:54 Central 2026-11-27, exit 0)
+
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
 
 Same judge and settings as `judge1500` (Qwen2.5-7B-Instruct, both orders, reference shown;
 BERTScore rescaled). One Spot L40S, about 25 minutes, about $0.70; the instance ended itself.
@@ -2734,6 +2810,10 @@ compute, it starts from a generator pretrained for whole canvases, and it is one
 
 ### LLM judge and BERTScore on the 1,500 questions (`judge1500`, finished 17:07 Central, exit 0)
 
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
+
 Qwen2.5-7B-Instruct read the request, the reference and both answers, in both orders; "NCM
 preferred" is its probability that NCM's answer is better, averaged over the two orders (0.5 is a
 tie). A decisive win needs both orders to agree. BERTScore is F1 against the reference with
@@ -2757,6 +2837,10 @@ toward whichever answer is shown first (0.15 to 0.24), which is why both orders 
 many verdicts split; one judge model; the reference is shown to it.
 
 ### 1,500-question eval (`eval1500`, finished 14:24 Central 2026-11-26, exit 0)
+
+Superseded 2026-12-02: the AR answers in this section were made with the AR's start token hidden
+(see the top of this file). Its AR scores, loop shares and judge figures, and every NCM-against-AR
+gap here, are too kind to the NCM; the NCM-only figures stand.
 
 The same benchmark as before on 1,500 validation questions (seed 0) instead of 200, so gaps under
 0.02 can be told apart from noise. Default decoding, scored with `scripts/score_answers.py`. One A10G
