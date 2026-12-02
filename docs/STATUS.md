@@ -16,8 +16,16 @@ questions), with the mask the teacher's answers come back exactly (8 of 8). With
 visible this AR runs to the 512-token limit on 6.6% of the benchmark questions, against 20.3% as
 benchmarked, so the looping that the AR sections below discuss is at least partly this bug.
 
+First corrected figure (01:15 Central): the teacher's answers on the 1,500 benchmark questions are
+the 1B AR seed 1 with the start token visible. Scored with the paired script, they reach ROUGE-L
+0.298 (precision 0.346, recall 0.299, doubled words 1.2%) against 0.262 as benchmarked, a gain of
++0.036 [+0.030, +0.042]. Its lead over the plain NCM (0.242) is +0.056 [+0.050, +0.062], not
++0.019, and the best NCM setting so far (rollout plus guidance 1.5, 0.262) is 0.036 behind it,
+not ahead. In words: the AR, run the way it was trained, mostly stops where it should and repeats
+itself far less, and the NCM is further behind than every section below says.
+
 Fixed in `smolncm/bench.py` (`ar_answer`) and `scripts/sample_answers.py`, commit 15c4d2a, with a
-test. Not yet known: the corrected ROUGE-L and judge figures. `ar-rebench-a` (A10G, launched
+test. Not yet known: the official-scorer figures, the other sizes and seeds, and the judge. `ar-rebench-a` (A10G, launched
 00:58 Central) reruns the 1,500 questions for the 1B and 600M ARs, both seeds; 2B and 10B follow
 when a machine frees up. Until those are in, read every NCM-against-AR gap below as too kind to
 the NCM by an unknown amount.
