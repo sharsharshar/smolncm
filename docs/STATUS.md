@@ -79,10 +79,39 @@ What this changes, in words:
   from the benchmark's own answers are a little too kind to the NCM: the 1B AR's mean passes per
   answer fall from 250 to 229 (seed 1).
 
-Not yet in (running, all A10G with hour caps): the judge at 600M, 2B and against the 10B AR, and
-perplexity of the corrected AR answers (`judge-fix-b`, launched 05:12 Central, due about 07:45,
-at most $4); the two small-batch ARs of the first results rows (`ar-rebench-d`, launched 05:19,
-due about 07:30, about $2.50). Not rerun: the loop guards, the sampled 600M AR, and the AR side
+The judge at 600M, 2B and against the 10B AR (`judge-fix-b`, ended 07:57 Central 2026-12-02,
+exit 0, A10G for 2.75 hours, about $2.80, ended itself; same judge and settings; NCM answers are
+the ones judged before the fix: 15 levels at 600M and 2B, 12 levels against the 10B AR):
+
+| pairing | NCM preferred [95%] | NCM wins / AR wins / split | BERTScore NCM / AR | before the fix |
+|---|---|---|---|---|
+| 600M, NCM seed 0 vs AR seed 0 | 0.20 [0.19, 0.21] | 5% / 67% / 28% | 0.09 / 0.27 | 0.31 |
+| 600M, NCM seed 0 vs AR seed 1 | 0.20 [0.19, 0.22] | 5% / 65% / 30% | 0.09 / 0.27 | |
+| 600M, NCM seed 1 vs AR seed 0 | 0.20 [0.19, 0.21] | 5% / 67% / 28% | 0.09 / 0.27 | |
+| 600M, NCM seed 1 vs AR seed 1 | 0.20 [0.19, 0.22] | 5% / 65% / 30% | 0.09 / 0.27 | 0.29 |
+| 600M, mean of the four | 0.20 | | | 0.30 |
+| 2B, NCM seed 0 vs AR seed 0 | 0.17 [0.16, 0.18] | 3% / 71% / 26% | 0.11 / 0.30 | 0.44 |
+| 2B, NCM seed 0 vs AR seed 1 | 0.18 [0.17, 0.20] | 4% / 69% / 27% | 0.11 / 0.30 | 0.46 |
+| 2B, NCM seed 1 vs AR seed 0 | 0.17 [0.16, 0.18] | 4% / 71% / 25% | 0.10 / 0.30 | 0.43 |
+| 2B, NCM seed 1 vs AR seed 1 | 0.18 [0.17, 0.19] | 4% / 69% / 26% | 0.10 / 0.30 | 0.44 |
+| 2B, mean of the four | 0.18 | | | 0.44 |
+| NCM 1B (large SFT, seed 0) vs the 10B AR | 0.19 [0.18, 0.20] | 5% / 67% / 28% | 0.10 / 0.28 | 0.21 (vs NCM 1B small) |
+
+Perplexity of the corrected AR answers under GPT-2 large (mean over answers; references 9.6, NCM
+1B plain 46.6): 600M 6.8 / 6.8, 1B 7.1 / 7.2, 2B 7.3 / 7.3 (seed 0 / 1), 10B 7.1. Before the fix:
+600M 5.6 / 5.9, 1B 5.9 / 5.7, 2B 4.6 / 4.3. The perplexity tables further down still hold the
+old AR figures.
+
+In words: the judge reads the same at every size. It prefers the AR about four times in five,
+the NCM wins about one question in twenty-five outright, and a quarter to a third are split
+between the two orders. The old 2B figure (0.44, "the judge prefers the 2B AR less than at 1B")
+was the AR running on, not the NCM catching up, and is withdrawn. BERTScore says the same: the
+AR's rises a little with text (0.27, 0.28, 0.30) and the NCM's stays near 0.10. The corrected AR
+text is less predictable than the old looping answers were and sits a little under the
+references; the NCM's is still five to six times less predictable than either.
+
+Not yet in (running, A10G with an hour cap): the two small-batch ARs of the first results rows
+(`ar-rebench-d`, launched 05:19, about $2.80). Not rerun: the loop guards, the sampled 600M AR, and the AR side
 of `gap-diag`.
 
 Sampled 1B AR, redone (`ar-rebench-e`, ended 07:56 Central, about $2.35): temperature 0.6, top-p
@@ -98,8 +127,8 @@ runs on less than the old sampled one did. Sections below that quote old AR answ
 
 At equal pretraining text and the same SFT recipe, NCM trails the AR on ROUGE-L by 0.054
 [0.049, 0.059] at 600M tokens, 0.056 [0.050, 0.061] at 1B and 0.060 [0.055, 0.065] at 2B (means
-over two SFT seeds each), and an LLM judge prefers the AR about four to one at 1B (NCM preferred
-0.19 over all four seed pairings; 600M and 2B are in `judge-fix-b`). These replace the gaps
+over two SFT seeds each), and an LLM judge prefers the AR about four to one at every size (NCM
+preferred 0.20 at 600M, 0.19 at 1B, 0.18 at 2B, each over all four seed pairings). These replace the gaps
 recorded up to 2026-12-01 (0.025, 0.013 and an NCM lead at 2B), which came from AR answers made
 with the AR's start token hidden; see the section above. Both models are nearly flat in
 pretraining text: the AR gains about 0.005 per step from 600M to 2B, NCM 0.004 in all, and the
@@ -140,10 +169,10 @@ brackets; the two small-batch AR rows are still the old answers until `ar-rebenc
 | NCM | 1B | small | 0.222 [0.216, 0.228] | | | 0.05 | 6.2% | 0% | eval1500 |
 | AR (old answers, start token hidden) | 1B | small | 0.237 [0.229, 0.244] | 0.015 [0.010, 0.019] | 0.36 [0.34, 0.37] | 0.09 | 2.9% | 22% | eval1500, judge1500 |
 | NCM | 600M | large | 0.239 [0.232, 0.245] | | | 0.09 | 6.2% | 0% | gen600-sft-big |
-| AR | 600M | large | 0.294 [0.286, 0.302] (was 0.260) | see seed means | pending (`judge-fix-b`; was 0.31) | pending | 1.6% | 9% | ar-rebench-a |
+| AR | 600M | large | 0.294 [0.286, 0.302] (was 0.260) | see seed means | 0.20 [0.19, 0.21] (was 0.31) | NCM 0.09, AR 0.27 | 1.6% | 9% | ar-rebench-a, judge-fix-b |
 | NCM, SFT seed 1 | 600M | large | 0.239 [0.233, 0.245] | | | | 6.2% | 0% | gen600-sft-seed1 |
-| AR, SFT seed 1 | 600M | large | 0.292 [0.284, 0.300] (was 0.268) | see seed means | pending (`judge-fix-b`; was 0.29) | pending | 1.1% | 9% | ar-rebench-a |
-| mean of 2 seeds each | 600M | large | NCM 0.239, AR 0.293 (was 0.264) | 0.054 [0.049, 0.059] (was 0.025) | pending (`judge-fix-b`; was 0.30) | | | | gen600-sft-seed1, ar-rebench-a |
+| AR, SFT seed 1 | 600M | large | 0.292 [0.284, 0.300] (was 0.268) | see seed means | 0.20 [0.19, 0.22] vs NCM seed 1 (was 0.29) | NCM 0.09, AR 0.27 | 1.1% | 9% | ar-rebench-a, judge-fix-b |
+| mean of 2 seeds each | 600M | large | NCM 0.239, AR 0.293 (was 0.264) | 0.054 [0.049, 0.059] (was 0.025) | 0.20 (all four seed pairings; was 0.30) | | | | gen600-sft-seed1, ar-rebench-a, judge-fix-b |
 | NCM | 1B | large | 0.243 [0.237, 0.250] | | | 0.11 | 5.6% | 0% | gen-sft-big |
 | NCM, SFT seed 1 | 1B | large | 0.242 [0.235, 0.248] | | | | 5.6% | 0% | gen-sft-seed1 |
 | AR | 1B | large | 0.298 [0.289, 0.306] (was 0.248) | 0.055 [0.049, 0.061] vs NCM seed 0 at 12 levels | 0.19 [0.17, 0.20] (was 0.33) | NCM 0.10, AR 0.28 | 1.1% | 8% | ar-rebench-a, judge-fix-a |
@@ -151,9 +180,9 @@ brackets; the two small-batch AR rows are still the old answers until `ar-rebenc
 | mean of 2 seeds each | 1B | large | NCM 0.242, AR 0.298 (was 0.255) | 0.056 [0.050, 0.061] (was 0.013) | 0.19 (all four seed pairings; was 0.31) | | | | gen-sft-seed1, ar-rebench-a, judge-fix-a |
 | NCM | 2B | large | 0.244 [0.238, 0.251] | | | | 5.2% | 0% | gen-full2b |
 | NCM, SFT seed 1 | 2B | large | 0.242 [0.235, 0.248] | | | | 5.8% | 0% | gen2b-sft-seed1 |
-| AR, SFT seed 0 / 1 | 2B | large | 0.304 [0.296, 0.313] / 0.302 [0.294, 0.310] (was 0.204 / 0.200) | see seed means | pending (`judge-fix-b`; was 0.44 / 0.44) | pending | 0.9% / 0.9% | 7% / 7% | ar-rebench-b |
-| mean of 2 seeds each | 2B | large | NCM 0.243, AR 0.303 (was 0.202) | 0.060 [0.055, 0.065] (was -0.041, NCM ahead) | pending (`judge-fix-b`; was 0.44) | | | | gen-full2b, ar-rebench-b |
-| AR, first node run | ~10B | node recipe | 0.297 [0.289, 0.305] (was 0.285) | 0.055 [0.049, 0.061] vs NCM 1B large at 12 levels | pending (`judge-fix-b`; was 0.21 vs NCM 1B small) | pending | 0.8% | 8% | ar-rebench-c |
+| AR, SFT seed 0 / 1 | 2B | large | 0.304 [0.296, 0.313] / 0.302 [0.294, 0.310] (was 0.204 / 0.200) | see seed means | 0.17 [0.16, 0.18] / 0.18 [0.17, 0.19], same-seed NCM (was 0.44 / 0.44) | NCM 0.11 / 0.10, AR 0.30 / 0.30 | 0.9% / 0.9% | 7% / 7% | ar-rebench-b, judge-fix-b |
+| mean of 2 seeds each | 2B | large | NCM 0.243, AR 0.303 (was 0.202) | 0.060 [0.055, 0.065] (was -0.041, NCM ahead) | 0.18 (all four seed pairings; was 0.44) | | | | gen-full2b, ar-rebench-b, judge-fix-b |
+| AR, first node run | ~10B | node recipe | 0.297 [0.289, 0.305] (was 0.285) | 0.055 [0.049, 0.061] vs NCM 1B large at 12 levels | 0.19 [0.18, 0.20] vs NCM 1B large at 12 levels (was 0.21 vs NCM 1B small) | NCM 0.10, AR 0.28 | 0.8% | 8% | ar-rebench-c, judge-fix-b |
 
 Ablations, change in ROUGE-L against the model named, paired on the same questions. The changes
 against an NCM stand. Wherever a row adds a figure "vs the AR" (a gap to the AR seed mean, or a
