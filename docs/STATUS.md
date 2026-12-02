@@ -1,94 +1,56 @@
 # Status (updated 2026-12-02)
 
-## Read this first: every AR benchmark so far hid the AR's start token (found 00:50 Central 2026-12-02)
+## Read this first: every AR benchmark before 2026-12-02 hid the AR's start token
 
 The benchmark called the AR's `generate()` without an attention mask. The start token in front of
 every question has ID 0, the same ID as PAD, and the library, left to guess, treats every 0 as
-padding and hides it. Training always showed the start token. So every AR answer in this file
-(all sizes, both seeds, the loop guards, the sampled AR, the judge pairings, the AR's speed and
-its share of answers that run to the limit) was produced by an AR answering under a condition it
-was never trained for. The NCM is not affected: it does not go through `generate()`.
+padding and hides it. Training always showed the start token. So every AR answer recorded before
+2026-12-02 (all sizes, both seeds, the loop guards, the sampled AR, the judge pairings, the AR's
+share of answers that run to the limit) came from an AR answering under a condition it was never
+trained for. The NCM is not affected: it does not go through `generate()`. The timed speed runs
+(`scripts/benchmark_speed.py`) are not affected either: they time a fixed answer length on random
+prompts that never contain ID 0.
 
-How it was found: the distillation teacher passes a mask of ones, and its answers on the 1,500
-benchmark questions did not match the saved benchmark answers (1.9% the same). On the real 1B AR
-(seed 1), run locally: without a mask the saved benchmark answers come back exactly (8 of 8
-questions), with the mask the teacher's answers come back exactly (8 of 8). With the start token
-visible this AR runs to the 512-token limit on 6.6% of the benchmark questions, against 20.3% as
-benchmarked, so the looping that the AR sections below discuss is at least partly this bug.
+How it was found (00:50 Central 2026-12-02): the distillation teacher passes a mask of ones, and
+its answers on the 1,500 benchmark questions did not match the saved benchmark answers (1.9% the
+same). On the real 1B AR (seed 1), run locally: without a mask the saved benchmark answers come
+back exactly (8 of 8 questions), with the mask the teacher's answers come back exactly (8 of 8).
+Fixed in `smolncm/bench.py` (`ar_answer`) and `scripts/sample_answers.py`, commit 15c4d2a, with a
+test that failed before the fix. The check on the fix: the rerun's answers for the 1B AR seed 1
+are the same text as the teacher's on 1,500 of 1,500 questions, with the same token counts and
+hit-limit flags.
 
-Corrected 1B AR, both SFT seeds (`ar-rebench-a`, seed 1 in at 02:12 Central, seed 0 at 03:22, official scorer, same 1,500 questions):
+Every large-batch AR and the 10B AR rerun on the same 1,500 questions, official scorer
+(`ar-rebench-a`, `-b`, `-c`, all A10G on demand, ended themselves; $4.60, $2.35, $1.20):
 
-| 1B, 12 levels for the NCM | ROUGE-L | precision / recall | doubled words | repeated bigrams | runs to the limit | by reference length, short to long |
+| AR | ROUGE-L, start token visible [95%] | as benchmarked before | precision / recall | doubled words | runs to the 512 limit (before) | by reference length, short to long |
 |---|---|---|---|---|---|---|
-| AR seed 1, start token visible | 0.298 [0.290, 0.306] | 0.346 / 0.299 | 1.1% | 28.0% | 7% | 0.501 / 0.341 / 0.310 / 0.251 |
-| AR seed 1 as benchmarked before | 0.262 [0.254, 0.270] | 0.316 / 0.270 | 3.0% | 41.7% | 20% | 0.496 / 0.274 / 0.278 / 0.221 |
-| AR seed 0, start token visible | 0.298 [0.289, 0.306] | 0.347 / 0.298 | 1.1% | 27.8% | 8% | 0.532 / 0.341 / 0.307 / 0.250 |
-| AR seed 0 as benchmarked before | 0.248 [0.240, 0.256] | 0.323 / 0.247 | 3.1% | 39.8% | 18% | 0.366 / 0.286 / 0.266 / 0.208 |
-| NCM plain | 0.242 [0.236, 0.249] | 0.250 / 0.258 | 5.9% | 19.7% | 0% | 0.356 / 0.257 / 0.260 / 0.212 |
-| NCM rollout + guidance 1.5 (best NCM setting) | 0.262 [0.256, 0.269] | 0.259 / 0.290 | 8.9% | 22.5% | 0% | 0.363 / 0.285 / 0.280 / 0.229 |
+| 600M seed 0 | 0.294 [0.286, 0.302] | 0.260 | 0.344 / 0.295 | 1.6% | 9% (20%) | 0.498 / 0.335 / 0.305 / 0.249 |
+| 600M seed 1 | 0.292 [0.284, 0.300] | 0.268 | 0.341 / 0.295 | 1.1% | 9% (17%) | 0.524 / 0.331 / 0.300 / 0.247 |
+| 1B seed 0 | 0.298 [0.289, 0.306] | 0.248 | 0.347 / 0.298 | 1.1% | 8% (18%) | 0.532 / 0.341 / 0.307 / 0.250 |
+| 1B seed 1 | 0.298 [0.290, 0.306] | 0.262 | 0.346 / 0.299 | 1.1% | 7% (20%) | 0.501 / 0.341 / 0.310 / 0.251 |
+| 2B seed 0 | 0.304 [0.296, 0.313] | 0.204 | 0.356 / 0.303 | 0.9% | 7% (39%) | 0.549 / 0.347 / 0.311 / 0.257 |
+| 2B seed 1 | 0.302 [0.294, 0.310] | 0.200 | 0.345 / 0.305 | 0.9% | 7% (38%) | 0.494 / 0.351 / 0.313 / 0.254 |
+| 10B (first node run, large-batch SFT) | 0.297 [0.289, 0.305] | 0.285 | 0.358 / 0.293 | 0.8% | 8% (12%) | 0.537 / 0.333 / 0.308 / 0.251 |
+| NCM 1B plain, 12 levels, for scale | 0.242 [0.236, 0.249] | | 0.250 / 0.258 | 5.9% | 0% | 0.356 / 0.257 / 0.260 / 0.212 |
+| NCM 1B rollout + guidance 1.5 (best NCM setting) | 0.262 [0.256, 0.269] | | 0.259 / 0.290 | 8.9% | 0% | 0.363 / 0.285 / 0.280 / 0.229 |
 
-The two corrected seeds agree: seed 1 minus seed 0 is +0.000 [-0.005, +0.006], where the old
-answers differed by 0.014. So the AR's seed spread, quoted below as a reason to distrust gaps under
-0.015, was the bug as well. Seed 0 gains +0.049 [+0.043, +0.056] from the fix. AR seed mean 0.298
-against the NCM seed mean at 12 levels 0.242: +0.056 [+0.051, +0.061] (was +0.013 [+0.007, +0.019]).
+| seed means, paired on the same questions | 600M | 1B | 2B |
+|---|---|---|---|
+| AR, corrected | 0.293 | 0.298 | 0.303 |
+| NCM | 0.239 | 0.242 | 0.243 |
+| AR - NCM [95%] | +0.054 [+0.049, +0.059] | +0.056 [+0.050, +0.061] | +0.060 [+0.055, +0.065] |
+| AR - NCM as recorded before | +0.025 | +0.013 | -0.041 |
 
-Seed 1, paired on the same questions: corrected AR minus old AR +0.036 [+0.030, +0.042]; corrected AR
-minus plain NCM +0.056 [+0.050, +0.062] (was +0.019 [+0.013, +0.025]); minus the rollout model
-+0.044 [+0.038, +0.050]; minus rollout + guidance 1.5 +0.036 [+0.030, +0.042]. In words: the AR,
-run the way it was trained, mostly stops where it should and repeats itself far less. The gain
-is on the questions with longer references (0.274 to 0.341 in the second length quarter), which
-is where the old AR ran on to the limit. The NCM is behind in every length quarter, most on the
-shortest answers (0.36 against 0.50), and no NCM setting so far is level with this AR. The AR's
-mean passes per answer fall from 250 to 229, so any speed figure taken from the benchmark's own
-answers is a little too kind to the NCM. The timed speed runs (`scripts/benchmark_speed.py`) are
-not affected: they time a fixed answer length on random prompts that never contain ID 0, so
-nothing was hidden there.
+AR against its own size series, seed means: 1B minus 600M +0.005 [+0.001, +0.008]; 2B minus 1B
++0.005 [+0.002, +0.009]; 2B minus 600M +0.010 [+0.007, +0.013]; 2B minus 10B +0.006 [+0.001,
++0.011] (one 10B model, from the first node run); 1B minus 10B +0.001 [-0.005, +0.006]. AR seeds differ by at most 0.002 at every size
+(before: up to 0.014). Best NCM setting against the corrected 1B AR seed 1: -0.036 [-0.042,
+-0.030]; the rollout model alone -0.044 [-0.050, -0.038].
 
-First judge figure against a corrected AR (`judge-fix-a`, 04:26 Central, same judge and settings
-as before): the plain NCM against the corrected 1B AR seed 1 is preferred 0.19 [0.18, 0.20],
-where it was 0.31 against the old answers. The NCM wins 4% of questions outright, the AR 67%,
-28% split. BERTScore: NCM 0.104, AR 0.283. In words: against an AR that stops where it should,
-the judge picks the AR four times in five, and the NCM almost never wins a question clearly.
-
-First corrected 600M figure (seed 0, 04:28 Central): ROUGE-L 0.294 [0.286, 0.302] against 0.260
-as benchmarked before; precision / recall 0.344 / 0.295, doubled words 1.6%, runs to the limit
-9% (was 20%). So the 1B AR (0.298) is now a little above the 600M AR, not below it: "the AR gets
-worse with more text" was the bug.
-
-Corrected 10B AR (`ar-rebench-c`, 05:07 Central; A10G for 1.1 hours, about $1.20, instance ended
-itself): ROUGE-L 0.297 [0.289, 0.305] against 0.285 as benchmarked before (+0.012 [+0.008,
-+0.016]); precision / recall 0.358 / 0.293, doubled words 0.8%, runs to the limit 8% (was 12%),
-by length 0.537 / 0.333 / 0.308 / 0.251. It is level with the corrected 1B ARs (1B minus 10B
-+0.001 [-0.005, +0.006], either seed) and 0.055 [0.049, 0.061] ahead of the plain NCM. In words:
-with the bug gone, ten times the pretraining text buys the AR nothing on this benchmark. 600M
-(0.294, one seed so far), 1B (0.298) and 10B (0.297) sit within each other's intervals, so the 10B
-AR is not a ceiling above the 1B AR, and the AR side of the size series is flat, as the NCM
-side is (0.239 / 0.242 / 0.243). The benchmark looks limited by the SFT, not by pretraining text.
-
-More judge figures from `judge-fix-a` (05:05 Central): plain NCM against corrected AR seed 0,
-0.19 [0.17, 0.20] (NCM wins 4%, AR 68%); rollout + guidance 1.5 against corrected seed 1, 0.21
-(NCM wins 5%, AR 65%), so the best NCM setting moves the judge by 0.01 to 0.02 here too.
-
-Corrected 2B AR, seed 0 (`ar-rebench-b`, 05:11 Central): ROUGE-L 0.304 [0.296, 0.313] against
-0.204 as benchmarked before (+0.100 [+0.093, +0.108]); precision / recall 0.356 / 0.303, doubled
-words 0.9%, runs to the limit 7% (was 39%), by length 0.549 / 0.347 / 0.311 / 0.257. The 2B NCM
-(seed 0, 12 levels) is 0.061 [0.055, 0.067] behind it. So the 2B result recorded below, NCM
-ahead by 0.041 because the AR "loops", was the bug entirely; do not quote it. Corrected AR by
-pretraining text, seed 0: 600M 0.294, 1B 0.298, 2B 0.304 (2B minus 1B +0.006 [+0.002, +0.011],
-2B minus 600M +0.010 [+0.005, +0.015]), 10B 0.297 with its own SFT recipe. In words: the AR
-gains a little with more text up to 2B, about a hundredth of ROUGE-L, and the NCM's deficit is
-0.05 to 0.06 at every size.
-
-Corrected 600M AR, seed 1 (05:33 Central): 0.292 [0.284, 0.300] against 0.268 before; seeds
-differ by 0.002 [-0.004, +0.007]. Seed means, AR minus NCM, paired: 600M +0.054 [+0.049, +0.059]
-(recorded before as +0.025), 1B +0.056 [+0.050, +0.061] (before +0.013). AR 1B minus AR 600M,
-seed means: +0.005 [+0.001, +0.008]. `ar-rebench-a` ended itself after 4.6 hours, about $4.60.
-
-The judge on the fix itself (`judge-fix-a`): it prefers the corrected 1B AR seed 1 to the same
-model's old answers 0.63 [0.61, 0.65] (wins 42%, loses 15%, 43% split).
-
-`judge-fix-a` complete (finished 05:42 Central 2026-12-02, exit 0, A10G for 1.75 hours, about
-$1.80, instance ended itself). NCM at 12 levels against the corrected 1B ARs:
+The judge against the corrected 1B ARs (`judge-fix-a`, finished 05:42 Central 2026-12-02, exit
+0, A10G for 1.75 hours, about $1.80, ended itself; same judge and settings as before, NCM at 12
+levels):
 
 | pairing | NCM preferred [95%] | NCM wins / AR wins / split | BERTScore NCM / AR | before the fix |
 |---|---|---|---|---|
@@ -100,88 +62,97 @@ $1.80, instance ended itself). NCM at 12 levels against the corrected 1B ARs:
 | rollout + guidance 1.5 vs AR seed 1 | 0.21 [0.19, 0.22] | 5% / 65% / 30% | 0.10 / 0.28 | not judged |
 | corrected AR seed 1 vs its old answers | 0.63 [0.61, 0.65] for the corrected | 42% / 15% / 43% | 0.28 / 0.16 | |
 
-In words: against the AR as trained the judge picks the AR about four times in five, the NCM
-wins about one question in twenty-five outright, and the two NCM seeds and two AR seeds agree to
-within 0.01. BERTScore for the AR rises from 0.16 to 0.28 with the fix; the NCM's is 0.10.
+What this changes, in words:
+- The AR, run the way it was trained, mostly stops where it should and repeats itself far less.
+  Its gain is on the questions with longer references, where the old AR ran on to the limit.
+- The NCM is 0.054 to 0.060 ROUGE-L behind the same-text AR at every size, four times the 1B gap
+  recorded before. It is behind in every length quarter, most on the shortest answers (0.36
+  against 0.50 to 0.53). No NCM setting so far is level with the AR; the best is 0.036 behind.
+- The judge picks the AR about four times in five, and the NCM wins about one question in
+  twenty-five outright. Rollout plus guidance moves that by 0.01 to 0.02.
+- Withdrawn: "the AR gets worse with more text" (it gains about 0.005 per step from 600M to 2B);
+  "NCM leads at 2B" (it trails by 0.060); "the AR loops on a third of questions" (7% to 9% run
+  to the limit); "AR SFT seeds differ by up to 0.014" (0.002); "the 10B AR is a ceiling above the
+  1B AR" (it is level with it and 0.006 under the 2B AR).
+- Unchanged: every NCM-only result (ablations against the plain NCM, length, levels, rollout,
+  guidance, perplexity), the tokenizer work, and the timed speed benchmark. Speed figures taken
+  from the benchmark's own answers are a little too kind to the NCM: the 1B AR's mean passes per
+  answer fall from 250 to 229 (seed 1).
 
-The check on the fix: the rerun's answers are the same text as the distillation teacher's on
-1,500 of 1,500 questions, with the same token counts and the same hit-limit flags. The teacher
-and the fixed benchmark now agree, so the teacher answers are the 1B AR as trained.
+Not yet in (running, all A10G with hour caps): the judge at 600M, 2B and against the 10B AR, and
+perplexity of the corrected AR answers (`judge-fix-b`, launched 05:12 Central, due about 07:45,
+at most $4); the two small-batch ARs of the first results rows (`ar-rebench-d`, launched 05:19,
+due about 07:30, about $2.50); the sampled 1B AR, both seeds (`ar-rebench-e`, launched 05:36,
+due about 07:50, about $2.30). Not rerun: the loop guards, the sampled 600M AR, and the AR side
+of `gap-diag`. Sections below that quote old AR answers carry a notice at their head.
 
-Fixed in `smolncm/bench.py` (`ar_answer`) and `scripts/sample_answers.py`, commit 15c4d2a, with a
-test. Not yet known: the 600M ARs (`ar-rebench-a`, running, due about 05:30
-Central), the 2B and 10B ARs (next free machine), the sampled AR, and every judge pairing. Until
-those are in, read every NCM-against-AR gap below as too kind to the NCM: by 0.043 at 1B (seed means),
-by an unknown amount elsewhere. The 2B result in particular (NCM ahead by 0.041 because the AR
-"loops") is likely to be this bug and should not be quoted.
+## Where things stand (2026-12-02)
 
-## Where things stand (2026-11-27)
-
-At equal pretraining text and the same SFT recipe, NCM trails the AR on ROUGE-L by 0.013
-[0.007, 0.019] at 1B tokens and 0.025 [0.020, 0.030] at 600M (means over two SFT seeds each),
-and an LLM judge prefers the AR a little over two to one at both sizes (NCM preferred 0.31 at
-1B and 0.30 at 600M, averaged over all four seed pairings). The AR's SFT seeds differ by up
-to 0.014 and the NCM's by at most 0.002, so single-seed gaps under about 0.015 are not to be
-trusted. The gap narrows from 600M to 1B mostly because the AR got worse (seed mean 0.264 to
-0.255, paired -0.009 [-0.014, -0.004]; small-batch SFT 0.244 to 0.237) while NCM gained 0.003, so
-it is not evidence that NCM closes on the AR with more text; the AR falls again at 2B, cause
-unknown (`ar-audit`). NCM answers 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64. Its main
-open fault is where answers end: neither a wider nor a fitted training mix fixes it, an end
-detector reading the finished canvas loses, and a second trim at level 4 gains only +0.001 (the
-owner has settled length as a disclosed fault). Where the gap arises (`gap-diag`): NCM's text is
-about five times less predictable to an outside model than the references, the damage is made at
-the fine levels and not by the plan, and the AR's looping answers (a third of questions) hide a
-0.036 gap on the rest. A small left-to-right decoder for the words (`causal-dec`) does not close
-it: it buys fluency only by losing content, and the judge likes its answers less than the plain
-NCM's. Guidance at inference, tried on the 1B model for the first time (`yardstick`), gains
-+0.011 to +0.013 ROUGE-L, all of it recall from longer answers, with more doubled words; the judge
-prefers the guided answer to the plain one 0.53 to 0.47, but against the AR it moves only from
-0.33 / 0.31 to 0.34 / 0.33. Sampling the AR instead of greedy decoding changes neither its
-ROUGE-L nor the judge's verdict (`yardstick`, `yardstick2`). At 2B tokens NCM holds its score
-(0.243, both seeds) where the AR fell to 0.202, so NCM leads there by 0.041, all of it on the
-questions the AR loops on (`gen-full2b`). Rollout training with one extra pass and the
-repairing code gains +0.012 ROUGE-L, level with the greedy 1B AR, but with more doubled words;
-full generation with the repairing code breaks the model (`gen-roll-pr`, `gen-roll-gr`).
-The judge does not follow either ROUGE-L gain (`judge-r2b`): it prefers the rollout model to
-the plain NCM only 0.51 to 0.49, and against the 1B AR seeds the rollout model stays at 0.33 /
-0.31, the plain NCM's figures. Guidance 1.5 on the rollout model reaches 0.262, the first NCM
-setting ahead of the greedy 1B AR seed mean on ROUGE-L (by 0.007 [0.001, 0.013]), at twice the
-passes and with 8.9% doubled words; with guidance 2.0 the judge still prefers the AR (NCM 0.35).
-At 2B the judge prefers the AR too, NCM 0.44 over the four seed pairings: 0.38 where the AR
-stops and only 0.54 where it runs to the limit. Running: the last rollout run (`gen-roll-gt`), the
-loss-weighting run, and the teacher answers for distillation from the 1B AR (owner, 2026-12-01:
-"well if training based on an AR is the only way out might as well try it?"). Every result below
-is on the same 1,500 validation questions (seed 0), scored with `scripts/score_answers.py`.
+At equal pretraining text and the same SFT recipe, NCM trails the AR on ROUGE-L by 0.054
+[0.049, 0.059] at 600M tokens, 0.056 [0.050, 0.061] at 1B and 0.060 [0.055, 0.065] at 2B (means
+over two SFT seeds each), and an LLM judge prefers the AR about four to one at 1B (NCM preferred
+0.19 over all four seed pairings; 600M and 2B are in `judge-fix-b`). These replace the gaps
+recorded up to 2026-12-01 (0.025, 0.013 and an NCM lead at 2B), which came from AR answers made
+with the AR's start token hidden; see the section above. Both models are nearly flat in
+pretraining text: the AR gains about 0.005 per step from 600M to 2B, NCM 0.004 in all, and the
+10B AR is level with the 1B AR. SFT seeds differ by at most 0.002 for either model. NCM answers
+17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64 (timed at a fixed answer
+length, not affected by the bug). Its main open fault is where answers end: neither a wider nor
+a fitted training mix fixes it, an end detector reading the finished canvas loses, and a second
+trim at level 4 gains only +0.001 (the owner has settled length as a disclosed fault). Where the
+gap arises (`gap-diag`): NCM's text is about five times less predictable to an outside model than
+the references and the damage is made at the fine levels, not by the plan (the AR side of that
+analysis used the old AR answers). A small left-to-right decoder for the words (`causal-dec`)
+does not close it: it buys fluency only by losing content. Guidance at inference gains +0.011 to
++0.013 ROUGE-L, all of it recall from longer answers, with more doubled words; the judge prefers
+the guided answer to the plain one 0.53 to 0.47. Rollout training with one extra pass and the
+repairing code gains +0.012 ROUGE-L with more doubled words, and the judge prefers it to the
+plain NCM only 0.51 to 0.49; with full generation as the feed it breaks the model on either
+target (`gen-roll-gr`, `gen-roll-gt`). Guidance 1.5 on the rollout model reaches 0.262, the best
+NCM setting so far, at twice the passes and with 8.9% doubled words: 0.036 behind the 1B AR, and
+the judge prefers it 0.21 against that AR. Counting every code equally in the SFT loss loses
+0.043 (`gen-loss-code`). So nothing tried at inference or in SFT has closed more than a third of
+the ROUGE-L gap or moved the judge by more than 0.02. Running: distillation from the 1B AR
+(`gen-kd`; owner, 2026-12-01: "well if training based on an AR is the only way out might as well
+try it?"), due about 14:00 Central 2026-12-02. Every result below is on the same 1,500 validation
+questions (seed 0), scored with `scripts/score_answers.py`.
 
 ### Results table for the paper
 
 Main comparison. NCM: 30 layers, 170.1M parameters, 15 levels, BLANK length machinery, level 0
 at percentile 0.7. AR: SmolLM2-135M shape, greedy, no loop guard. "Small" SFT is 2,048 tokens x
-48,000 steps (98M tokens); "large" is 131,072 x 1,525 (200M tokens, the 10B AR's recipe).
+48,000 steps (98M tokens); "large" is 131,072 x 1,525 (200M tokens, the 10B AR's recipe). AR rows
+are from the 2026-12-02 reruns with the start token visible, with the earlier figure in
+brackets; the two small-batch AR rows are still the old answers until `ar-rebench-d` lands.
 
 | model | pretraining tokens | SFT | ROUGE-L [95%] | AR - NCM, paired [95%] | judge: NCM preferred | BERTScore | doubled words | hits 512 limit | source |
 |---|---|---|---|---|---|---|---|---|---|
 | NCM | 600M | small | 0.219 [0.213, 0.225] | | | 0.04 | 6.4% | 0% | eval1500 |
-| AR | 600M | small | 0.244 [0.237, 0.251] | 0.025 [0.021, 0.030] | 0.35 [0.33, 0.36] | 0.12 | 2.9% | 19% | eval1500, judge1500 |
+| AR (old answers, start token hidden) | 600M | small | 0.244 [0.237, 0.251] | 0.025 [0.021, 0.030] | 0.35 [0.33, 0.36] | 0.12 | 2.9% | 19% | eval1500, judge1500 |
 | NCM | 1B | small | 0.222 [0.216, 0.228] | | | 0.05 | 6.2% | 0% | eval1500 |
-| AR | 1B | small | 0.237 [0.229, 0.244] | 0.015 [0.010, 0.019] | 0.36 [0.34, 0.37] | 0.09 | 2.9% | 22% | eval1500, judge1500 |
+| AR (old answers, start token hidden) | 1B | small | 0.237 [0.229, 0.244] | 0.015 [0.010, 0.019] | 0.36 [0.34, 0.37] | 0.09 | 2.9% | 22% | eval1500, judge1500 |
 | NCM | 600M | large | 0.239 [0.232, 0.245] | | | 0.09 | 6.2% | 0% | gen600-sft-big |
-| AR | 600M | large | 0.260 [0.252, 0.268] | 0.021 [0.015, 0.027]; vs NCM seed 1 0.021 [0.015, 0.027] | 0.31 [0.30, 0.33] | 0.16 | 2.6% | 20% | ar600-sft-big, judge-big |
+| AR | 600M | large | 0.294 [0.286, 0.302] (was 0.260) | see seed means | pending (`judge-fix-b`; was 0.31) | pending | 1.6% | 9% | ar-rebench-a |
 | NCM, SFT seed 1 | 600M | large | 0.239 [0.233, 0.245] | | | | 6.2% | 0% | gen600-sft-seed1 |
-| AR, SFT seed 1 | 600M | large | 0.268 [0.259, 0.276] | 0.029 [0.023, 0.035]; vs NCM seed 1 0.029 [0.023, 0.035] | 0.29 [0.27, 0.30] vs NCM seed 1 | NCM 0.09, AR 0.18 | 2.1% | 17% | ar600-sft-seed1, judge-seed1 |
-| mean of 2 seeds each | 600M | large | NCM 0.239, AR 0.264 | 0.025 [0.020, 0.030] | 0.30 (all four seed pairings) | | | | gen600-sft-seed1, judge-seed1, judge-cross |
+| AR, SFT seed 1 | 600M | large | 0.292 [0.284, 0.300] (was 0.268) | see seed means | pending (`judge-fix-b`; was 0.29) | pending | 1.1% | 9% | ar-rebench-a |
+| mean of 2 seeds each | 600M | large | NCM 0.239, AR 0.293 (was 0.264) | 0.054 [0.049, 0.059] (was 0.025) | pending (`judge-fix-b`; was 0.30) | | | | gen600-sft-seed1, ar-rebench-a |
 | NCM | 1B | large | 0.243 [0.237, 0.250] | | | 0.11 | 5.6% | 0% | gen-sft-big |
 | NCM, SFT seed 1 | 1B | large | 0.242 [0.235, 0.248] | | | | 5.6% | 0% | gen-sft-seed1 |
-| AR | 1B | large | 0.248 [0.240, 0.256] | 0.005 [-0.003, +0.013]; vs NCM seed 1 0.007 [-0.001, +0.014] | 0.33 [0.31, 0.34] | 0.14 | 3.1% | 18% | ar-sft-big (eval-a), judge-big |
-| AR, SFT seed 1 | 1B | large | 0.262 [0.254, 0.270] | 0.019 [0.013, 0.025]; vs NCM seed 1 0.020 [0.014, 0.026] | 0.31 [0.29, 0.32] vs NCM seed 1 | NCM 0.11, AR 0.16 | 3.0% | 20% | ar-sft-seed1, judge-seed1 |
-| mean of 2 seeds each | 1B | large | NCM 0.242, AR 0.255 | 0.013 [0.007, 0.019] | 0.31 (all four seed pairings) | | | | gen-sft-seed1, judge-seed1, judge-cross |
+| AR | 1B | large | 0.298 [0.289, 0.306] (was 0.248) | 0.055 [0.049, 0.061] vs NCM seed 0 at 12 levels | 0.19 [0.17, 0.20] (was 0.33) | NCM 0.10, AR 0.28 | 1.1% | 8% | ar-rebench-a, judge-fix-a |
+| AR, SFT seed 1 | 1B | large | 0.298 [0.290, 0.306] (was 0.262) | 0.056 [0.050, 0.062] vs NCM seed 0 at 12 levels | 0.19 [0.18, 0.21] vs NCM seed 1 (was 0.31) | NCM 0.10, AR 0.28 | 1.1% | 7% | ar-rebench-a, judge-fix-a |
+| mean of 2 seeds each | 1B | large | NCM 0.242, AR 0.298 (was 0.255) | 0.056 [0.050, 0.061] (was 0.013) | 0.19 (all four seed pairings; was 0.31) | | | | gen-sft-seed1, ar-rebench-a, judge-fix-a |
 | NCM | 2B | large | 0.244 [0.238, 0.251] | | | | 5.2% | 0% | gen-full2b |
 | NCM, SFT seed 1 | 2B | large | 0.242 [0.235, 0.248] | | | | 5.8% | 0% | gen2b-sft-seed1 |
-| AR, SFT seed 0 / 1 | 2B | large | 0.204 / 0.200 | -0.041 [-0.048, -0.034] / -0.042 [-0.048, -0.035] (NCM ahead) | 0.44 [0.42, 0.45] / 0.44 [0.43, 0.46] (same-seed pairs) | not run (BERTScore crashed) | | 39% / 38% | ar-full2b, judge-r2b |
-| mean of 2 seeds each | 2B | large | NCM 0.243, AR 0.202 | -0.041 [-0.048, -0.035] | 0.44 (all four seed pairings) | | | | gen-full2b, ar-full2b, judge-r2b |
-| AR (ceiling) | ~10B | node recipe | 0.285 [0.277, 0.293] | 0.063 [0.057, 0.070] vs NCM 1B small | 0.21 [0.19, 0.22] vs NCM 1B small | 0.24 | 1.4% | 12% | eval1500, judge1500 |
+| AR, SFT seed 0 / 1 | 2B | large | 0.304 [0.296, 0.313] / 0.302 [0.294, 0.310] (was 0.204 / 0.200) | see seed means | pending (`judge-fix-b`; was 0.44 / 0.44) | pending | 0.9% / 0.9% | 7% / 7% | ar-rebench-b |
+| mean of 2 seeds each | 2B | large | NCM 0.243, AR 0.303 (was 0.202) | 0.060 [0.055, 0.065] (was -0.041, NCM ahead) | pending (`judge-fix-b`; was 0.44) | | | | gen-full2b, ar-rebench-b |
+| AR, first node run | ~10B | node recipe | 0.297 [0.289, 0.305] (was 0.285) | 0.055 [0.049, 0.061] vs NCM 1B large at 12 levels | pending (`judge-fix-b`; was 0.21 vs NCM 1B small) | pending | 0.8% | 8% | ar-rebench-c |
 
-Ablations, change in ROUGE-L against the model named, paired on the same questions:
+Ablations, change in ROUGE-L against the model named, paired on the same questions. The changes
+against an NCM stand. Wherever a row adds a figure "vs the AR" (a gap to the AR seed mean, or a
+judge preference against the AR seeds), that figure used the old AR answers: against the corrected
+1B AR every NCM row is about 0.043 further behind on ROUGE-L, and the judge figures near 0.31 to
+0.35 sit near 0.19 to 0.21 where they have been redone. The loop-guard and sampled-AR rows compare
+old AR answers with old AR answers and have not been redone (sampled: `ar-rebench-e`, running).
 
 | ablation | against | change [95%] | source |
 |---|---|---|---|
@@ -1821,6 +1792,11 @@ there is no BERTScore at 2B and no `report.json` on S3 for these four.
 Not done: a sampled 2B AR; BERTScore at 2B.
 
 ### Rollout training, all four runs (`gen-roll-pr`, `gen-roll-gr`, `gen-roll-pt`, `gen-roll-gt`; last finished 03:50 Central 2026-12-02)
+
+Note 2026-12-02: the comparisons with the AR in this section (seed-mean gaps, the judge against
+the AR seeds, "level with the greedy 1B AR") used AR answers made with the start token hidden.
+Against the corrected 1B AR the rollout model is 0.044 behind and rollout + guidance 1.5 is 0.036
+behind, judge 0.21 (top of this file). The comparisons with the plain NCM stand.
 
 Owner, 2026-11-30: "let's try these", with both feeds and both targets ("both, compare"). SFT
 of the 1B generator with levels 5 to 11 fed the model's own greedy picks in place of true codes
