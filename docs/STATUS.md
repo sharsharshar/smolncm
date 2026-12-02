@@ -32,9 +32,10 @@ run the way it was trained, mostly stops where it should and repeats itself far 
 is on the questions with longer references (0.274 to 0.341 in the second length quarter), which
 is where the old AR ran on to the limit. The NCM is behind in every length quarter, most on the
 shortest answers (0.36 against 0.50), and no NCM setting so far is level with this AR. The AR's
-mean passes per answer fall from 250 to 229, so the NCM's speed lead in passes shrinks a little;
-the timed speed runs (`scripts/benchmark_speed.py` also called `generate()` without a mask) have
-not been redone.
+mean passes per answer fall from 250 to 229, so any speed figure taken from the benchmark's own
+answers is a little too kind to the NCM. The timed speed runs (`scripts/benchmark_speed.py`) are
+not affected: they time a fixed answer length on random prompts that never contain ID 0, so
+nothing was hidden there.
 
 The check on the fix: the rerun's answers are the same text as the distillation teacher's on
 1,500 of 1,500 questions, with the same token counts and the same hit-limit flags. The teacher
