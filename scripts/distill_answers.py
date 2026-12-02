@@ -37,6 +37,8 @@ def main() -> None:
     parser.add_argument("--shard", default="0/1", help="i/n: do the chunks whose number is i modulo n")
     parser.add_argument("--reverse", action="store_true",
                         help="take the chunks last first, so a second machine on the same shard meets the first in the middle")
+    parser.add_argument("--from-chunk", type=int, default=0,
+                        help="skip chunks numbered below this (the number in the file name), so another machine can start in the middle")
     parser.add_argument("--limit-chunks", type=int, default=None, help="stop after this many chunks (rehearsals)")
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
@@ -56,7 +58,7 @@ def main() -> None:
     done = 0
     for number, start in (reversed(list(enumerate(chunks))) if args.reverse else enumerate(chunks)):
         path = args.out / f"answers-{number:05d}.npz"
-        if number % shards != shard or path.exists():
+        if number % shards != shard or number < args.from_chunk or path.exists():
             continue
         if args.limit_chunks is not None and done >= args.limit_chunks:
             break
