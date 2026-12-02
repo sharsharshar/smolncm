@@ -1612,9 +1612,9 @@ without answering again:
 
 | choice | used | alternatives |
 |---|---|---|
-| teacher | 1B AR, SFT seed 1 (`runs/ar-sft-seed1/sft/model`, ROUGE-L 0.262, the better seed; same pretraining text as the NCM) | the 10B AR from `runs/node-run-1` (stronger, but then the NCM has learned from text it never saw) |
+| teacher | 1B AR, SFT seed 1 (`runs/ar-sft-seed1/sft/model`, ROUGE-L 0.298 with its start token visible, 0.262 as first benchmarked; same pretraining text as the NCM) | the 10B AR from `runs/node-run-1` (stronger, but then the NCM has learned from text it never saw) |
 | where the teacher runs to the 512-token limit | keep the dataset's answer for that question | drop the question; or train on both answers for every question |
-| decoding | greedy, as the AR is benchmarked | sampled (0.6, top-p 0.9), which loops less |
+| decoding | greedy, start token visible as in training | sampled (0.6, top-p 0.9) |
 
 Code: `smolncm/distill.py`, `scripts/distill_answers.py` (answers in chunks of 4,096 questions,
 shortest prompt first; a finished chunk is skipped, so machines share the work and a stopped one
@@ -1629,8 +1629,8 @@ cause is in the benchmark, not the teacher (see the note at the top of this file
 hid the AR's start token, the teacher shows it, as training did. With the benchmark call fixed,
 the real model gives the teacher's answers token for token (8 of 8 questions run locally). So the
 teacher answers stand, and they come from the AR run the way it was trained, which loops a third
-as often. The full form of the check, the fixed benchmark's 1,500 answers against the teacher's,
-runs in `ar-rebench-a`.
+as often. The full form of the check ran in `ar-rebench-a` (02:12 Central): the fixed benchmark's
+answers equal the teacher's on 1,500 of 1,500 questions.
 
 Pace and cost, corrected. I first quoted 3 to 5 hours and $6 to $10; that was wrong. Short prompts
 go at about 10 minutes per chunk on an A10G (1,600 to 2,200 answer tokens per second). Long
