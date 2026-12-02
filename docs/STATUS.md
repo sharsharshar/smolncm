@@ -110,9 +110,26 @@ AR's rises a little with text (0.27, 0.28, 0.30) and the NCM's stays near 0.10. 
 text is less predictable than the old looping answers were and sits a little under the
 references; the NCM's is still five to six times less predictable than either.
 
-Not yet in (running, A10G with an hour cap): the two small-batch ARs of the first results rows
-(`ar-rebench-d`, launched 05:19, about $2.80). Not rerun: the loop guards, the sampled 600M AR, and the AR side
-of `gap-diag`.
+The two small-batch ARs, redone (`ar-rebench-d`, ended 08:04 Central 2026-12-02, exit 0, A10G
+for 2.75 hours, about $2.80, ended itself):
+
+| model | ROUGE-L [95%] | before the fix | precision / recall | doubled words | hits 512 limit | AR - NCM small, paired | large-batch AR - this, paired |
+|---|---|---|---|---|---|---|---|
+| AR 600M, small-batch SFT | 0.248 [0.241, 0.255] | 0.244 | 0.272 / 0.261 | 2.8% | 20% (was 19%) | 0.029 [0.024, 0.034] (was 0.025) | +0.046 [+0.040, +0.052] (was +0.015) |
+| AR 1B, small-batch SFT | 0.241 [0.234, 0.248] | 0.237 | 0.268 / 0.257 | 2.4% | 20% (was 22%) | 0.019 [0.015, 0.024] (was 0.015) | +0.056 [+0.050, +0.063] (was +0.012) |
+
+In words: the fix changes nearly every small-batch answer (74 of 1,500 are identical at 1B) but
+not the score: +0.004 and +0.005. These two models still run to the limit on a fifth of the
+questions with the start token in view, so their run-ons are real and come from the small-batch
+SFT, not from the benchmark. Two things follow. The large-batch recipe is worth about 0.05 to the
+AR, more than twice what it is worth to the NCM (+0.019 to +0.021), where before it looked worth
+less. And the large-batch NCM (0.242 at 1B) is level with the small-batch AR (0.241, difference
++0.001 [-0.004, +0.006]), so the NCM-vs-AR gap at the old recipe (0.019 to 0.029) is a third to a
+half of the gap at the recipe both models now use. The judge and BERTScore for the small-batch
+pairs were not redone.
+
+Not rerun: the loop guards, the sampled 600M AR, the judge on the small-batch pairs, and the AR
+side of `gap-diag`.
 
 Sampled 1B AR, redone (`ar-rebench-e`, ended 07:56 Central, about $2.35): temperature 0.6, top-p
 0.9 scores 0.293 [0.285, 0.301] (seed 0) and 0.295 [0.287, 0.303] (seed 1), against greedy 0.298
@@ -160,14 +177,14 @@ Main comparison. NCM: 30 layers, 170.1M parameters, 15 levels, BLANK length mach
 at percentile 0.7. AR: SmolLM2-135M shape, greedy, no loop guard. "Small" SFT is 2,048 tokens x
 48,000 steps (98M tokens); "large" is 131,072 x 1,525 (200M tokens, the 10B AR's recipe). AR rows
 are from the 2026-12-02 reruns with the start token visible, with the earlier figure in
-brackets; the two small-batch AR rows are still the old answers until `ar-rebench-d` lands.
+brackets; the judge and BERTScore cells of the two small-batch AR rows were not redone.
 
 | model | pretraining tokens | SFT | ROUGE-L [95%] | AR - NCM, paired [95%] | judge: NCM preferred | BERTScore | doubled words | hits 512 limit | source |
 |---|---|---|---|---|---|---|---|---|---|
 | NCM | 600M | small | 0.219 [0.213, 0.225] | | | 0.04 | 6.4% | 0% | eval1500 |
-| AR (old answers, start token hidden) | 600M | small | 0.244 [0.237, 0.251] | 0.025 [0.021, 0.030] | 0.35 [0.33, 0.36] | 0.12 | 2.9% | 19% | eval1500, judge1500 |
+| AR | 600M | small | 0.248 [0.241, 0.255] (was 0.244) | 0.029 [0.024, 0.034] (was 0.025) | not redone (0.35 on the old answers) | not redone (0.12) | 2.8% | 20% | ar-rebench-d |
 | NCM | 1B | small | 0.222 [0.216, 0.228] | | | 0.05 | 6.2% | 0% | eval1500 |
-| AR (old answers, start token hidden) | 1B | small | 0.237 [0.229, 0.244] | 0.015 [0.010, 0.019] | 0.36 [0.34, 0.37] | 0.09 | 2.9% | 22% | eval1500, judge1500 |
+| AR | 1B | small | 0.241 [0.234, 0.248] (was 0.237) | 0.019 [0.015, 0.024] (was 0.015) | not redone (0.36 on the old answers) | not redone (0.09) | 2.4% | 20% | ar-rebench-d |
 | NCM | 600M | large | 0.239 [0.232, 0.245] | | | 0.09 | 6.2% | 0% | gen600-sft-big |
 | AR | 600M | large | 0.294 [0.286, 0.302] (was 0.260) | see seed means | 0.20 [0.19, 0.21] (was 0.31) | NCM 0.09, AR 0.27 | 1.6% | 9% | ar-rebench-a, judge-fix-b |
 | NCM, SFT seed 1 | 600M | large | 0.239 [0.233, 0.245] | | | | 6.2% | 0% | gen600-sft-seed1 |
@@ -195,7 +212,7 @@ old AR answers with old AR answers; the loop guards have not been redone, the sa
 | ablation | against | change [95%] | source |
 |---|---|---|---|
 | large-batch SFT recipe (NCM 1B / 600M) | small-batch SFT | +0.021 [+0.018, +0.025] / +0.019 [+0.016, +0.023] | gen-sft-big, gen600-sft-big |
-| large-batch SFT recipe (AR 1B / 600M) | small-batch SFT | +0.012 [+0.004, +0.019] / +0.015 [+0.008, +0.022] | eval-a, ar600-sft-big |
+| large-batch SFT recipe (AR 1B / 600M) | small-batch SFT | +0.056 [+0.050, +0.063] / +0.046 [+0.040, +0.052] (was +0.012 / +0.015 on old answers); limit hit 8% / 9% against 20% / 20% | ar-rebench-a, ar-rebench-d |
 | stop after 13 / 12 / 11 / 10 levels | 15 levels, NCM 1B small | -0.000 / -0.001 / -0.004 / -0.010 | eval-a |
 | stop after 12 levels | 15 levels, NCM 1B large | -0.001 [-0.001, -0.000] | eval-12 |
 | best of 16 / 32 candidates by agreement (LCS F1), 12 levels | one sample, NCM 1B large, 12 levels | +0.014 [+0.012, +0.017] / +0.018 [+0.015, +0.021]; judge: best of 32 preferred 0.52 [0.50, 0.53], against the AR unchanged (0.33) | eval-12, judge-mbr |
