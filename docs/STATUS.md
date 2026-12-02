@@ -146,6 +146,7 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | rollout SFT, picks from one extra pass, graded on the true code, 12 levels | plain SFT, NCM 1B large, 12 levels | +0.005 [+0.003, +0.008]; true length +0.005 [+0.002, +0.008]; doubled words 5.9% to 9.6%; perplexity 53.4 against 46.6; behind the repairing-code run by 0.006 [0.004, 0.009]; AR seed mean ahead by +0.007 [+0.001, +0.013] | gen-roll-pt |
 | rollout SFT, picks from full generation, graded on the repairing code, 12 levels | plain SFT, NCM 1B large, 12 levels | -0.039 [-0.042, -0.035]; doubled words 31.5%; perplexity 103 | gen-roll-gr |
 | rollout SFT, picks from full generation, graded on the true code, 12 levels | plain SFT, NCM 1B large, 12 levels | -0.046 [-0.050, -0.043]; true length -0.051 [-0.055, -0.048]; doubled words 36.5%; perplexity 97.9 | gen-roll-gt |
+| SFT loss with every code counting equally, 12 levels (pretraining unchanged: every level equal) | plain SFT (every level equal), NCM 1B large, 12 levels | -0.043 [-0.047, -0.039]; precision / recall 0.210 / 0.216; doubled words 5.9% to 6.8%; perplexity 53.0 against 46.6 | gen-loss-code |
 | guidance 1.5 / 2.0 at inference, 12 levels (twice the passes) | no guidance, NCM 1B large, 12 levels | +0.011 [+0.009, +0.014] / +0.013 [+0.010, +0.015]; doubled words 5.9% to 6.7% / 7.1%, length 1.07x to 1.13x / 1.15x; perplexity 39.6 / 37.7 against 46.6; judge (2.0) vs the AR seeds 0.34 / 0.33 against 0.33 / 0.31, vs plain 0.53 | yardstick, yardstick2 |
 | running average of the weights during SFT, decay 0.99 / 0.995 | last weights of the same run (identical to gen-sft-big), 12 levels | +0.000 [-0.002, +0.003] / -0.001 [-0.003, +0.001]; perplexity 45.8 / 46.1 against 46.6 | gen-ema |
 | SFT corruption sliding 0.65 to 0.10 | 0.65 to 0.35, NCM 1B large, 12 levels | -0.000 [-0.002, +0.002]; perplexity 48.0 against 46.6 | gen-corr-low |
@@ -1927,8 +1928,19 @@ In words:
   than human text.
 
 Not done: these ablations in pretraining; guidance with a model trained with empty prompts in
-SFT; guidance run as a batch of two and timed; more than one sampling setting for the AR; the
-loss-weighting run (`gen-loss-code`), launched 18:26 Central 2026-12-01 on a Spot g6e.xlarge (cap 20 h).
+SFT; guidance run as a batch of two and timed; more than one sampling setting for the AR.
+
+Loss weighting (`gen-loss-code`, finished 03:52 Central 2026-12-02, exit 0): the standard SFT
+with `--loss-weighting code`, so each code counts the same and the fine levels, which hold most
+of the codes, carry most of the loss; the default counts each level the same (owner: "the
+beginning levels should count a lot more"). Started on Spot 18:26 Central 2026-12-01, reclaimed
+at step 500, finished on demand (g6e.2xlarge, 4.8 hours, about $11); the instance ended itself.
+ROUGE-L 0.200 against the plain 0.242, -0.043 [-0.047, -0.039], worse in every length quarter
+(0.284 / 0.198 / 0.213 / 0.182 against 0.356 / 0.257 / 0.260 / 0.212), doubled words 6.8%,
+perplexity 53.0 against 46.6. In words: taking weight off the coarse levels costs content, most
+on short answers, and buys no fluency, which supports the owner's choice of level weighting.
+Caveat: only SFT was switched; the model was pretrained with level weighting, so this is not a
+test of code weighting from scratch. "Coarse levels even more" has not been run.
 
 ### Gentler schedule top: the tokenizer misses the gate (`gen-gtop`, stopped 02:02 Central 2026-12-01)
 
