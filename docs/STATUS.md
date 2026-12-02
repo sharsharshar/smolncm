@@ -87,6 +87,7 @@ Ablations, change in ROUGE-L against the model named, paired on the same questio
 | causal decoder writes the words from the canvas after 12 / 10 / 8 / 6 / 4 levels (27.9M parameters, 3.2-3.6x slower answers) | parallel decoder, NCM 1B large, 12 levels | -0.001 / -0.006 / -0.016 / -0.024 / -0.033; judge vs the AR seeds 0.29 / 0.28 from level 8 and 0.26 / 0.24 from level 4, against 0.33 / 0.31 | causal-dec, judge-cd |
 | rollout SFT, picks from one extra pass, graded on the repairing code, 12 levels | plain SFT, NCM 1B large, 12 levels | +0.012 [+0.009, +0.014]; true length +0.009 [+0.006, +0.012]; doubled words 5.9% to 8.6%; perplexity 49.8 against 46.6; AR seed mean ahead by +0.001 [-0.005, +0.007]; judge vs the AR seeds 0.33 / 0.31 (plain 0.33 / 0.31), vs plain 0.51 [0.50, 0.52] | gen-roll-pr, judge-r2b |
 | guidance 1.5 / 2.0 on the pass + repair rollout model, 12 levels (twice the passes) | plain SFT, no guidance, NCM 1B large, 12 levels | +0.020 [+0.017, +0.023] / +0.014 [+0.011, +0.018]; over the rollout model alone +0.008 [+0.005, +0.011] / +0.003 [+0.000, +0.005]; doubled words 8.9% / 9.9%, length 1.14x / 1.17x; perplexity 45.1 / 47.0 against 46.6; NCM ahead of the AR seed mean by 0.007 [0.001, 0.013] / 0.002 [-0.004, +0.008]; judge (2.0) vs AR seed 0 0.35, vs plain 0.53 | judge-r2b |
+| rollout SFT, picks from one extra pass, graded on the true code, 12 levels | plain SFT, NCM 1B large, 12 levels | +0.005 [+0.003, +0.008]; true length +0.005 [+0.002, +0.008]; doubled words 5.9% to 9.6%; perplexity 53.4 against 46.6; behind the repairing-code run by 0.006 [0.004, 0.009]; AR seed mean ahead by +0.007 [+0.001, +0.013] | gen-roll-pt |
 | rollout SFT, picks from full generation, graded on the repairing code, 12 levels | plain SFT, NCM 1B large, 12 levels | -0.039 [-0.042, -0.035]; doubled words 31.5%; perplexity 103 | gen-roll-gr |
 | guidance 1.5 / 2.0 at inference, 12 levels (twice the passes) | no guidance, NCM 1B large, 12 levels | +0.011 [+0.009, +0.014] / +0.013 [+0.010, +0.015]; doubled words 5.9% to 6.7% / 7.1%, length 1.07x to 1.13x / 1.15x; perplexity 39.6 / 37.7 against 46.6; judge (2.0) vs the AR seeds 0.34 / 0.33 against 0.33 / 0.31, vs plain 0.53 | yardstick, yardstick2 |
 | running average of the weights during SFT, decay 0.99 / 0.995 | last weights of the same run (identical to gen-sft-big), 12 levels | +0.000 [-0.002, +0.003] / -0.001 [-0.003, +0.001]; perplexity 45.8 / 46.1 against 46.6 | gen-ema |
@@ -1621,8 +1622,10 @@ runs 2.1 times slower than plain SFT (about 15 hours on an L40S). The first laun
 A10Gs for lack of L40S and ran out of memory at step one (under $1 lost); relaunched on L40S.
 `gen-roll-gr` on-demand g6e.2xlarge, about $34; `gen-roll-pr` Spot g6e.xlarge. Both instances
 ended themselves. The two true-code runs (`gen-roll-pt`, `gen-roll-gt`) were Spot-interrupted at
-step 950; `gen-roll-pt` resumed 13:40 Central on demand (g6e.2xlarge, cap 14 h, step 1,200 of
-1,525 at 18:20), `gen-roll-gt` resumed 18:24 Central on Spot (g6e.xlarge, cap 14 h).
+step 950; `gen-roll-pt` resumed 13:40 Central on demand (g6e.2xlarge) and finished 21:28 Central
+2026-12-01, exit 0, 7.8 hours, about $17, instance ended itself. `gen-roll-gt` resumed 18:24
+Central on Spot and was reclaimed again about 21:00 at step 1,000 of 1,525; it is waiting for an
+L40S (none free on demand or Spot at 22:20).
 
 The check stated beforehand: perplexity below the plain NCM's 46.6 with ROUGE-L holding or rising.
 
@@ -1630,10 +1633,12 @@ The check stated beforehand: perplexity below the plain NCM's 46.6 with ROUGE-L 
 |---|---|---|---|---|---|---|---|
 | plain (`gen-sft-big`, 12 levels) | 0.242 | | 0.255 | 0.250 / 0.258 | 5.9% | 46.6 | 1.07x |
 | pass + repair (`gen-roll-pr`) | 0.254 | +0.012 [+0.009, +0.014] | 0.264, +0.009 [+0.006, +0.012] | 0.259 / 0.272 | 8.6% | 49.8 | 1.08x |
+| pass + true (`gen-roll-pt`) | 0.248 | +0.005 [+0.003, +0.008] | 0.260, +0.005 [+0.002, +0.008] | 0.256 / 0.264 | 9.6% | 53.4 | 1.07x |
 | generate + repair (`gen-roll-gr`) | 0.204 | -0.039 [-0.042, -0.035] | 0.215 | 0.214 / 0.212 | 31.5% | 103 | 1.10x |
 
 Against the 1B AR seed mean, `gen-roll-pr` trails by +0.001 [-0.005, +0.007] (plain: +0.013).
-On the 1,036 questions where neither 1B AR loops: plain 0.252, `gen-roll-pr` 0.262, AR 0.287.
+On the 1,036 questions where neither 1B AR loops: plain 0.252, `gen-roll-pt` 0.256,
+`gen-roll-pr` 0.262, AR 0.287. `gen-roll-pt` trails the AR seed mean by +0.007 [+0.001, +0.013].
 
 In words:
 - One extra pass with the repairing code is the first training change that moves ROUGE-L: +0.012,
@@ -1647,6 +1652,12 @@ In words:
   explained yet; the true-code runs will show whether the feed or the target is at fault.
 - Guidance gained a similar amount by a different route (recall only, longer answers);
   the two add up in part (below).
+- With one extra pass as the feed, the target matters: graded on the true code the gain is
+  +0.005, less than half of the repairing code's +0.012 (difference 0.006 [0.004, 0.009]), and
+  the text is rougher still (9.6% doubled words, perplexity 53.4). So feeding the model its own
+  picks helps a little by itself, and asking it to repair what it was fed is where most of the
+  gain comes from. Neither target improves fluency. This also says the repairing target is not
+  what broke the full-generation run; that points at the feed, which `gen-roll-gt` will confirm.
 
 Judge and guidance on `gen-roll-pr` (`judge-r2b`, finished 16:57 Central 2026-12-01):
 
@@ -1679,7 +1690,7 @@ In words:
   So ROUGE-L parity is reached on content overlap, not on how the answers read. Guidance 1.5 on
   the rollout model was not judged.
 
-Not done yet: the two true-code runs; the judge on guidance 1.5; a second seed; rollout in
+Not done yet: `gen-roll-gt`; the judge on guidance 1.5; a second seed; rollout in
 pretraining.
 
 ### An outside review, and what was run from it (2026-11-30 and 2026-12-01)
@@ -2672,9 +2683,9 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
 
 ## Next steps, in order (2026-12-01)
 
-1. Running: `gen-roll-pt` (rollout, one extra pass, true code; on demand, due about 22:00 Central
-   2026-12-01), `gen-roll-gt` (rollout, full generation, true code; Spot, about 7 hours left from
-   its step-750 checkpoint) and `gen-loss-code` (loss weighting by code; Spot, about 8 hours).
+1. Waiting for an L40S (both reclaimed on Spot about 21:00 Central 2026-12-01, none free at
+   22:20): `gen-roll-gt` (rollout, full generation, true code; step 1,000 of 1,525, about 6 hours
+   left) and `gen-loss-code` (loss weighting by code; step 600 of 1,525, about 5 hours left).
    When each ends: score at 12 levels against the plain NCM, read perplexity, complete the
    rollout section and the ablation rows. A Spot run that is reclaimed resumes from its last
    checkpoint when relaunched under the same name.
