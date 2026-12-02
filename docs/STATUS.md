@@ -1665,7 +1665,7 @@ Length placement again barely changed with the recipe.
 - Spot G quota is now 32 vCPUs (up to 8 single-GPU jobs at once); the on-demand G (32) and P (96)
   requests are still open.
 
-### Distillation from the 1B AR: teacher answers done 05:12 Central 2026-12-02, SFT waiting for an L40S
+### Distillation from the 1B AR: teacher answers done 05:12 Central 2026-12-02, SFT running since 05:24 (`gen-kd`)
 
 Owner, 2026-12-01: "well if training based on an AR is the only way out might as well try it?"
 This reverses the earlier ruling against leaning on an AR, for training only. Inference does not
@@ -1712,12 +1712,18 @@ from the short end and `-c` and `-d` from the long end (22:27 and 23:06 Central 
 `-g` on the last ten chunks (04:33 to 05:12 Central 2026-12-02), launched when `-b` and `-d` ran
 out of work and were stopped. All 109 chunks were complete at 05:12; `runs/kd-t1b-f/train` holds
 the full set. Every teacher machine has ended. The first SFT launch (05:15) found no L40S on
-demand in any zone, so a loop retries every three minutes.
+demand in any zone; the retry at 05:24 got an on-demand g6e.xlarge (`gen-kd`, 12 h cap).
 
-Next: build the set (`--looped reference`), run the standard SFT on it from the 1B pretrained
-generator on an L40S (about 7 hours, about $13 to $16), benchmark at 12 levels against the plain
-NCM (0.242, perplexity 46.6, doubled words 5.9%), read perplexity, and judge against both 1B AR
-seeds and the plain NCM.
+The set as built: 443,941 questions, 412,686 with the teacher's answer (93.0%), 31,255 where the
+teacher ran to the limit keep the dataset's answer, none dropped. It holds 98.4M canvas tokens
+against 107.7M in the original set, because the teacher's answers are shorter, so the same 1,525
+steps of 131,072 tokens pass over it 2.03 times where the plain SFT passes 1.86 times. Step 50
+at 05:54 Central, 6,900 tokens per second: training should end about 13:40 and the job, with
+its two benchmarks and perplexity, about 14:00 Central, about $16.
+
+Next, when `gen-kd` ends: score at 12 levels against the plain NCM (0.242, perplexity 46.6,
+doubled words 5.9%) and the teacher (0.298), read perplexity, and judge against both corrected
+1B AR seeds and the plain NCM.
 
 ### The NCM on 2B tokens (`gen-full2b`, finished 12:22 Central 2026-12-01, exit 0; second seed `gen2b-sft-seed1`, 13:30)
 
