@@ -35,6 +35,8 @@ def main() -> None:
     parser.add_argument("--top-p", type=float, default=1.0)
     parser.add_argument("--seed", type=int, default=0, help="sampling only: each batch is seeded from this and its place")
     parser.add_argument("--shard", default="0/1", help="i/n: do the chunks whose number is i modulo n")
+    parser.add_argument("--reverse", action="store_true",
+                        help="take the chunks last first, so a second machine on the same shard meets the first in the middle")
     parser.add_argument("--limit-chunks", type=int, default=None, help="stop after this many chunks (rehearsals)")
     parser.add_argument("--device", default="cuda")
     args = parser.parse_args()
@@ -52,7 +54,7 @@ def main() -> None:
 
     chunks = range(0, len(order["row"]), args.chunk_rows)
     done = 0
-    for number, start in enumerate(chunks):
+    for number, start in (reversed(list(enumerate(chunks))) if args.reverse else enumerate(chunks)):
         path = args.out / f"answers-{number:05d}.npz"
         if number % shards != shard or path.exists():
             continue
