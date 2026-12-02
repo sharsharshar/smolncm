@@ -3015,7 +3015,13 @@ per hour, prices from memory); the cloud key cannot read billing, so check the c
 4. 10B tokens when the P quota allows (owner: "in the case we get more p instances, we can do like
    10B pretraining like we did with the gb300s"). Plan unchanged: one p4d.24xlarge (8x A100, 96 P
    vCPUs), NCM then AR with the large-batch SFT, about $1,100-1,300, over the $300 daily alert
-   while it runs. Still blocked on the quota.
+   while it runs. The quota was granted 2026-12-02 (on-demand P is 96 vCPUs; P Spot is still 8).
+   Not launched, on the owner's "dont waste credits": the corrected series is flat in text for
+   both models (NCM 0.239 / 0.242 / 0.243 at 600M / 1B / 2B, the 10B AR level with the 1B AR), so
+   a 10B NCM is expected to land within about 0.005 of 0.243 and leave the 0.055 gap where it is.
+   It also needs a 10B generator pretraining set first: the bucket holds 150M, 600M, 1B and 2B
+   only. Worth revisiting only if a training change (distillation, `gen-kd`) moves the gap, and
+   then as the NCM alone against the existing 10B AR, about half the cost.
 5. The size series (600M, 1B, 2B, two SFT seeds each) has to be restated with the corrected AR
    before it goes in the paper. "NCM is flat with more text; the AR degrades" is withdrawn until
    the 600M and 2B reruns are in.
