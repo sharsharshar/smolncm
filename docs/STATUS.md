@@ -1,4 +1,42 @@
-# Status (updated 2026-12-02)
+# Status (updated 2026-12-08)
+
+## Standing rules from the owner (2026-12-08): read these every session
+
+The owner announced three rules and listed two; the third was not supplied (asked at Gate 1).
+
+1. Mandatory 10-example eye test. No new training run may be proposed until 10 random validation
+   outputs (5 short, 5 long) from the current best model are printed beside the AR's answer and
+   the reference, with a 3-bullet qualitative diagnosis of how the text is failing.
+2. Mechanism hypothesis and budget box (no silent loops). Before launching a new direction, write
+   one sentence: "This targets [specific failure mode]; we will know it has a pulse if
+   [low-variance mechanism metric] moves." Cap each new direction at 2 runs (or $30). If it does
+   not show a pulse within the box, pause and escalate with a diagnosis (bug, variance or dead
+   end) before spending another dollar on variants.
+
+## The 2026-12-08 directive: gated plan, strictly in order
+
+Phases run in order; phase N+1 does not start until phase N passes its gate and the owner signs
+off. Everything queued before (distillation second seed, teacher variants, rollout plus
+distillation, 10B) is paused. The gentler schedule (`gen-gtop`) is dropped permanently. The stale
+six-hourly scheduled task is deleted (2026-12-08).
+
+Hard rules:
+
+- No ROUGE-only wins. Every experiment reports ROUGE-L with 95% interval, BERTScore, GPT-2 large
+  perplexity, doubled-word rate, the Qwen judge's outright win / tie / loss rates (both orders,
+  not only the averaged preference) and wall-clock latency.
+- No synthetic speed benchmarks alone. Never time a fixed 512-token length by itself; always time
+  the real validation length distribution too.
+- Stop and ask before launching any single job over $20.
+
+| Phase | Work | Budget | Gate |
+|---|---|---|---|
+| 1 | Speed benchmark rebuilt: batch sizes 1, 8, 32, 64 by answer lengths 32, 64, 128, 256, 512, plus the 1,500 validation questions with each model stopping where it chooses; plain NCM, distilled NCM, corrected 1B AR, a parameter-matched AR (about 260M). Leftovers: judge on the two small-batch pairs, the AR side of the gap diagnosis. Level 0 at the 50th, 60th, 70th percentile on 1,500 questions with the shortest-quarter ROUGE-L. Soft decisions on the existing 1B model (added the same day). | $8 to $13 | The full batch by length speedup table, and the exact batch size and answer length where the NCM becomes slower than the corrected AR. |
+| 2 | Two-step strided (even / odd) decoding on levels 8 to 12, or two-step confidence unmasking, SFT mask adapted, one seed on the 1B plain NCM. | $15 to $20 | Doubled words under 2.5%, GPT-2 perplexity under 25, judge outright win rate above the plain NCM's 4%. If it fails all three: stop and escalate for a paper-framing decision. |
+| 3 | Pretraining loss curves, gradient norms and learning-rate schedules for 600M, 1B, 2B (4,096-token batches); a 100M-token probe at 4,096 against 131,072 effective batch. | $5 to $10 | The loss and gradient-norm comparison, and whether pretraining was under-converged. |
+| 4 | After gates 1 to 3: second SFT seed for the distilled 1B NCM ($14, 1B greedy teacher). Main table prints plain and distilled NCM with total parameters (263.7M with the tokenizer against the AR's 135M) and FLOPs per token (4.4x against 1.0x). | $14 | |
+
+Phase 1 is in progress (2026-12-08); its results are recorded below as they land.
 
 ## Read this first: every AR benchmark before 2026-12-02 hid the AR's start token
 
@@ -3070,27 +3108,11 @@ the generator until some small generator writes non-repeating text.
 Spend so far is roughly $20 to $25 of L40S time (about 11 instance hours at about $1.90 to $2.24
 per hour, prices from memory); the cloud key cannot read billing, so check the console for the real figure.
 
-## Next steps, in order (written 2026-12-05; nothing is running)
+## Next steps
 
-Everything queued on 2026-12-02 is finished and recorded: the AR reruns at every size, the judge
-against the corrected answers, the sampled and small-batch ARs, distillation with its judge, and
-guidance on the distilled model. Proposed order, cheapest and most useful first; none is launched.
-
-1. Second SFT seed for the distilled model (one L40S, about 7 hours, about $14). Every other
-   large-batch row has two seeds, and distillation is now the row the paper leans on.
-2. Reuse the stored teacher answers for the two teacher choices that need no new answers: drop
-   the 7% of questions where the teacher hit the limit, or train on both answers (about $14
-   each). A sampled teacher or the 10B teacher needs new answers first (about $26) plus the SFT.
-3. Rollout (one extra pass, repairing code) on top of distillation: one SFT at 2.1x the time,
-   about $30. Rollout alone gained +0.012 but raised doubled words; whether it stacks is open.
-4. The speed benchmark rebuild the second review asked for (length and batch sweep, speed against
-   quality). Speed is the NCM's remaining claim, and the corrected AR now stops earlier (229
-   passes per answer against 250), so the per-answer figures want restating. About $5 to $10.
-5. Leftovers still on old AR answers, cheap: the judge on the two small-batch pairs (about $1)
-   and the AR side of `gap-diag`. The loop guards are moot now and can be dropped from the paper.
-6. 10B tokens: held. About $1,000 on AWS for a result the flat size series predicts; it belongs
-   on the B300 node if the owner still has time there. P on-demand quota is 96 vCPUs since
-   2026-12-02; P Spot is still 8. The bucket has no 10B pretraining set (150M, 600M, 1B, 2B).
+The 2026-12-08 directive at the top of this file replaces the 2026-12-05 list. What that list held
+and where it went: the distilled model's second seed is phase 4; the speed rebuild and the cheap
+leftovers are phase 1; teacher variants, rollout plus distillation and 10B are paused.
 
 ## Decisions waiting on the owner (2026-12-05)
 
@@ -3103,12 +3125,10 @@ guidance on the distilled model. Proposed order, cheapest and most useful first;
   not prefer the guided answers (0.51).
 - Whether rollout joins the standard recipe (2.1x SFT time, +0.012, more doubled words), now
   mostly a question of whether to try it with distillation (step 3).
-- The gentler schedule top (`gen-gtop`): its tokenizer rebuilds 98.4% of answer tokens, under the
-  99.0% gate, so the job stopped before the generator. Retrain the tokenizer with two more levels
-  at 32 (about $9, then about $55), train on the 98.4% tokenizer (about $55), or drop it.
+- The gentler schedule top (`gen-gtop`): dropped permanently by the owner on 2026-12-08.
 - An AR or LM verifier to choose among candidates leans on an AR at inference, which the
   2026-12-01 reversal (training only) did not cover.
-- The stale six-hourly scheduled task is paused; deleting it needs the owner.
+- The stale six-hourly scheduled task: deleted on 2026-12-08 at the owner's request.
 - Real spend: the cloud key cannot read billing. By my estimates the total is past the $500 alert.
 
 Settled since 2026-11-16 (kept for the record): one coarse code per 32-token region, yes; benchmark
