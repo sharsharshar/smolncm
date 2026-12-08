@@ -1082,3 +1082,32 @@ def test_random_corruption_draws_one_rate_per_example_and_spares_the_first_level
     assert all(torch.equal(a, b) for a, b in zip(clean.labels, damaged.labels))
     with pytest.raises(ValueError):
         replace(config, rollout="pass", rollout_from=1)
+
+
+def test_batched_generation_gives_each_row_the_answer_it_gets_alone(tiny_generator_config, tokenizer):
+    from dataclasses import replace
+
+    from smolncm.generator.batched import generate_batch
+
+    torch.manual_seed(0)
+    model = NCMGenerator(tiny_generator_config).eval()
+    with torch.no_grad():
+        model.level0_head.weight.mul_(40)  # a random head guesses one size for every question
+    rng = torch.Generator().manual_seed(1)
+    prompts = [torch.randint(1, 32, (int(n),), generator=rng).tolist() for n in torch.randint(1, 9, (12,), generator=rng)]
+    seeds = list(range(100, 112))
+    settings = GenerationSettings(percentile=0.7)
+    together = generate_batch(model, tokenizer, prompts, settings, seeds)
+    alone = [generate(model, tokenizer, p, replace(settings, seed=s)) for p, s in zip(prompts, seeds)]
+    assert together == alone
+    assert len({g.regions for g in alone}) > 1, "the batch must mix canvas sizes for this to test the masks"
+    cut = generate_batch(model, tokenizer, prompts, replace(settings, levels=2), seeds)
+    assert cut == [generate(model, tokenizer, p, replace(settings, seed=s, levels=2)) for p, s in zip(prompts, seeds)]
+
+
+def test_batched_generation_refuses_paths_it_does_not_cover(tiny_generator_config, tokenizer):
+    from smolncm.generator.batched import generate_batch
+
+    model = NCMGenerator(tiny_generator_config).eval()
+    with pytest.raises(ValueError, match="guidance"):
+        generate_batch(model, tokenizer, [[3, 4]], GenerationSettings(guidance=1.5))

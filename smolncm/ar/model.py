@@ -21,6 +21,12 @@ SMOLLM2_135M = dict(
     initializer_range=1 / 24,
 )
 
+# An AR with as many parameters as NCM's generator and tokenizer together (170.1M + 93.6M): the
+# same head size and 3:1 grouped attention as SmolLM2-135M, wider and deeper. 264.3M parameters.
+# Only ever timed with random weights; no such model was trained.
+MATCHED_264M = dict(hidden_size=768, intermediate_size=2048, num_hidden_layers=36, num_attention_heads=12,
+                    num_key_value_heads=4)
+
 
 def ar_config(**overrides) -> LlamaConfig:
     return LlamaConfig(**{**SMOLLM2_135M, **overrides})

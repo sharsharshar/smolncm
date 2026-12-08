@@ -138,3 +138,19 @@ def test_ar_answer_lets_the_model_see_its_start_token():
     tokens, _, _ = ar_answer(model, prompt, max_new_tokens=12, device="cpu")
     assert seen["attention_mask"].all(), "no position of the prompt may be hidden, the start token least of all"
     assert tokens == (expected[:-1] if expected[-1] == 2 else expected)
+
+
+def test_ar_batch_answers_match_the_answers_given_alone():
+    from smolncm.bench import ar_answers_batch
+
+    torch.manual_seed(2)
+    model = build_ar(ar_config(vocab_size=16, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+                               num_attention_heads=4, num_key_value_heads=2)).eval()
+    with torch.no_grad():
+        model.get_input_embeddings().weight[2].mul_(3)  # a random model never stops: make IM_END likely
+    prompts = [[5, 6, 7], [9], [3, 4, 5, 6, 7, 8, 9], [11, 12], [13, 1, 4, 4], [8, 8]]
+    alone = [ar_answer(model, p, max_new_tokens=24, device="cpu") for p in prompts]
+    assert ar_answers_batch(model, prompts, max_new_tokens=24, device="cpu") == alone
+    # Padding the prompts to a common multiple (fewer shapes for a compiled model) changes nothing.
+    assert ar_answers_batch(model, prompts, max_new_tokens=24, device="cpu", pad_to=16) == alone
+    assert len({steps for _, steps, _ in alone}) > 1, "rows must stop at different steps for this to test the cut"

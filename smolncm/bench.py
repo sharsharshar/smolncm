@@ -131,6 +131,40 @@ def ar_answer(model, prompt: Sequence[int], max_new_tokens: int, device: str, re
     return out, len(out), len(out) >= max_new_tokens
 
 
+def ar_batch_inputs(prompts: Sequence[Sequence[int]], device: str, pad_to: int = 1) -> tuple[torch.Tensor, torch.Tensor]:
+    """(ids, attention mask) for a batch: each prompt behind its start token, padded on the left
+    to a common width rounded up to a multiple of pad_to."""
+    rows = [[START_ID, *p] for p in prompts]
+    width = -(-max(len(r) for r in rows) // pad_to) * pad_to
+    ids = torch.zeros(len(rows), width, dtype=torch.long, device=device)
+    mask = torch.zeros_like(ids)
+    for b, row in enumerate(rows):
+        ids[b, width - len(row):] = torch.tensor(row, device=device)
+        mask[b, width - len(row):] = 1
+    return ids, mask
+
+
+@torch.no_grad()
+def ar_answers_batch(model, prompts: Sequence[Sequence[int]], max_new_tokens: int, device: str, pad_to: int = 1,
+                     **generate_kwargs) -> list[tuple[list[int], int, bool]]:
+    """Greedy answers for a batch, one (tokens, decode steps, hit the limit) per prompt, as
+    ar_answer gives them one at a time. Prompts are padded on the left under an attention mask,
+    so every row's last prompt token sits next to its first answer token; the model's positions
+    are relative, so the padding does not move the answer. The batch runs until its longest
+    answer ends. pad_to rounds the padded width up, so a compiled model sees few shapes."""
+    ids, mask = ar_batch_inputs(prompts, device, pad_to)
+    width = ids.shape[1]
+    out = model.generate(ids, attention_mask=mask, max_new_tokens=max_new_tokens, eos_token_id=IM_END_ID,
+                         pad_token_id=model.config.pad_token_id or 0, do_sample=False, **generate_kwargs)[:, width:].tolist()
+    answers = []
+    for tokens in out:
+        if IM_END_ID in tokens:
+            answers.append((tokens[: tokens.index(IM_END_ID)], tokens.index(IM_END_ID) + 1, False))
+        else:
+            answers.append((tokens, len(tokens), len(tokens) >= max_new_tokens))
+    return answers
+
+
 def timed_ar_answer(model, prompt, max_new_tokens: int, device: str, **guards):
     _sync(device)
     start = time.perf_counter()

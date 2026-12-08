@@ -20,7 +20,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from smolncm.ar.model import ar_config, build_ar  # noqa: E402
+from smolncm.ar.model import MATCHED_264M, ar_config, build_ar  # noqa: E402
 from smolncm.generator.config import GeneratorConfig  # noqa: E402
 from smolncm.generator.model import LevelBlock, NCMGenerator  # noqa: E402
 from smolncm.tokenizer import NCMTokenizer, TokenizerConfig  # noqa: E402
@@ -98,6 +98,8 @@ def main() -> None:
                         help="torch.compile both models the same way; AR also switches to a static key/value cache")
     parser.add_argument("--interpolate", action="store_true",
                         help="interpolating tokenizer, so schedule entries need not divide the 32-token region (e.g. 3, 6, 12, 24)")
+    parser.add_argument("--matched-ar", action="store_true",
+                        help="also time a 264M-parameter AR (NCM's generator plus tokenizer), rows \"ar264\"")
     parser.add_argument("--out", type=Path, default=Path("runs/speed/latest"))
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
@@ -110,21 +112,22 @@ def main() -> None:
     autocast = torch.autocast(device_type=device.split(":")[0], dtype=torch.bfloat16, enabled=args.bf16)
     generator = torch.Generator().manual_seed(0)
     rows = []
-    ar = build_ar(ar_config(**({"num_hidden_layers": args.layers} if args.layers else {}))).to(device).eval()
-    ar_kwargs = {}
-    if args.compile != "none":
-        # The standard recipe for fast AR decoding: fixed-size cache so the compiled graph is reused every token.
-        ar.forward = torch.compile(ar.forward, mode=args.compile)
-        ar_kwargs["cache_implementation"] = "static"
-    for batch in args.batches:
-        prompt = torch.randint(1, 49_152, (batch, args.prompt), generator=generator).to(device)
-        for regions in args.regions:
-            tokens = regions * 32
-            with autocast:
-                seconds = _timed(lambda: ar_answers(ar, prompt, tokens, **ar_kwargs), device, args.repeats, args.warmup)
-            rows.append({"model": "ar", "batch": batch, "tokens": tokens, "passes": tokens, "seconds": seconds})
-            print(json.dumps(rows[-1]), flush=True)
-    del ar
+    for name, shape in [("ar", {})] + ([("ar264", MATCHED_264M)] if args.matched_ar else []):
+        ar = build_ar(ar_config(**{**shape, **({"num_hidden_layers": args.layers} if args.layers else {})})).to(device).eval()
+        ar_kwargs = {}
+        if args.compile != "none":
+            # The standard recipe for fast AR decoding: fixed-size cache so the compiled graph is reused every token.
+            ar.forward = torch.compile(ar.forward, mode=args.compile)
+            ar_kwargs["cache_implementation"] = "static"
+        for batch in args.batches:
+            prompt = torch.randint(1, 49_152, (batch, args.prompt), generator=generator).to(device)
+            for regions in args.regions:
+                tokens = regions * 32
+                with autocast:
+                    seconds = _timed(lambda: ar_answers(ar, prompt, tokens, **ar_kwargs), device, args.repeats, args.warmup)
+                rows.append({"model": name, "batch": batch, "tokens": tokens, "passes": tokens, "seconds": seconds})
+                print(json.dumps(rows[-1]), flush=True)
+        del ar
     for text in args.schedules:
         schedule = tuple(int(n) for n in text.split(","))
         model, tokenizer = build_ncm(schedule, args.layers, device, args.interpolate)
@@ -143,9 +146,12 @@ def main() -> None:
         del model, tokenizer
 
     ar_time = {(r["batch"], r["tokens"]): r["seconds"] for r in rows if r["model"] == "ar"}
+    wide_time = {(r["batch"], r["tokens"]): r["seconds"] for r in rows if r["model"] == "ar264"}
     for row in rows:
         if row["model"] == "ncm":
             row["speedup_vs_ar"] = ar_time[(row["batch"], row["tokens"])] / row["seconds"]
+            if wide_time:
+                row["speedup_vs_ar264"] = wide_time[(row["batch"], row["tokens"])] / row["seconds"]
     args.out.mkdir(parents=True, exist_ok=True)
     name = "speed" + ("_bf16" if args.bf16 else "") + ("" if args.compile == "none" else f"_compile-{args.compile}")
     (args.out / f"{name}.json").write_text(json.dumps(
