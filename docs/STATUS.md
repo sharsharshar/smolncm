@@ -38,6 +38,61 @@ Hard rules:
 
 Phase 1 is in progress (2026-12-08); its results are recorded below as they land.
 
+## Phase 1 results (2026-12-08)
+
+### Eye test (standing rule 1), read before any phase 2 proposal
+
+`scripts/eye_test.py` (seed 20261208) prints 5 questions from the shortest quarter of references
+(up to 137 tokens) and 5 from the longest (321 or more): the distilled NCM (the best NCM by judge
+and ROUGE-L without doubling the passes), the 1B AR seed 1 and the plain NCM beside the reference.
+Questions 147, 152, 170, 332, 351 and 1152, 1175, 1186, 1388, 1463. How the NCM's text fails:
+
+- Words collide at the seams of what is picked together. Nearly every sentence has a word or mark
+  written twice or a word split wrongly ("you you're", "beach beach", ",,", "[homehome]",
+  "fallaciesacies", "convert_to_c photovoltaic"). Distillation makes this rarer but it is in all 10
+  distilled answers; the AR has none of it.
+- The outline is right and the filling is not. The first sentence is usually sound (4 of the 10
+  distilled answers start with the AR's own opening words), then the slots of a correct outline ("One approach
+  is ... Another strategy is ... By implementing these ...") fill with on-topic words that do not
+  say anything or loop ("a pet or a pet or a pet farmer", "a wide range of applications to a wide
+  range of software"). Facts and logic go with it: a "strong positive relationship" for a
+  coefficient of -0.35. The AR's answers are also often wrong, but each sentence means something.
+- Exact text and short answers are worst. Code and maths (questions 332, 1463) come out as
+  fragments that do not parse, where the AR writes code that runs, if wrong. On short
+  references the canvas is too big and gets filled: 8 regions where the reference needs 4
+  (question 332), 7 for 5 (351), 4 for 3 (147), and the extra room is where the loops are.
+
+### The AR side of the gap diagnosis, redone on corrected AR answers (free)
+
+The 2026-11-29 `gap-diag` section split the 1B questions by whether the AR ran to the 512 limit,
+with the AR's start token hidden. Redone from saved answers with the corrected ARs (plain NCM at
+12 levels, AR seeds 0 and 1, judge verdicts from `judge-fix-a`); best of 32 is the 15-level file.
+
+| questions | n | NCM | NCM, true length | NCM, best of 32 | distilled NCM | AR mean | AR - NCM [95%] |
+|---|---|---|---|---|---|---|---|
+| neither AR seed runs to the limit | 1,319 | 0.247 | 0.259 | 0.266 | 0.262 | 0.310 | +0.063 [+0.057, +0.068] |
+| at least one AR seed runs to the limit | 181 | 0.210 | 0.223 | 0.220 | 0.222 | 0.212 | +0.002 [-0.009, +0.015] |
+| all | 1,500 | 0.242 | 0.255 | 0.261 | 0.257 | 0.298 | +0.055 [+0.050, +0.061] |
+
+| judge, plain NCM against | questions | n | NCM preferred | NCM wins both orders / split / AR wins both |
+|---|---|---|---|---|
+| AR seed 0 | AR runs to the limit | 122 | 0.37 | 7% / 55% / 38% |
+| AR seed 0 | AR stops | 1,378 | 0.17 | 3% / 24% / 73% |
+| AR seed 1 | AR runs to the limit | 99 | 0.36 | 13% / 41% / 45% |
+| AR seed 1 | AR stops | 1,401 | 0.18 | 4% / 26% / 71% |
+
+Precision / recall: NCM 0.250 / 0.258, AR 0.347 / 0.298 (seed 0) and 0.346 / 0.299 (seed 1). Gap
+by reference length (1, 2-4, 5-8, 9-16 regions): +0.175 / +0.084 / +0.047 / +0.038 against seed 0
+and +0.144 / +0.085 / +0.051 / +0.039 against seed 1. The judge's preference for the NCM goes with
+the AR's repeated 3-grams (correlation +0.37 and +0.35) and with the AR running to the limit
+(+0.21, +0.17), not with the NCM's own doubled words (+0.11, +0.12).
+
+In words: the old picture of two opposite cases that cancel is gone. The AR's run-ons are 12% of
+questions now, not a third, and on those the two models tie; on the other 88% the AR leads by
+0.063. The gap is on every length and is largest on the shortest answers. The NCM trails more on
+precision (0.10) than on recall (0.04): its answers hold more wrong words rather than less of the
+reference. Even where the AR runs on, the judge picks the NCM outright on only 7% to 13%.
+
 ## Read this first: every AR benchmark before 2026-12-02 hid the AR's start token
 
 The benchmark called the AR's `generate()` without an attention mask. The start token in front of
