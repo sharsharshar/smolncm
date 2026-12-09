@@ -40,8 +40,75 @@ Phase 1 finished at 23:12 Central 2026-12-08 and the owner signed off gate 1 tha
 23:20 Central). Owner decisions with the sign-off: phase 2 is to be proposed both as written (even / odd stride) and
 with the confidence-unmasking variant; no compiled-NCM rerun on real questions unless it helps a
 later step (it does not: no gate reads it); level 0 stays at the 70th percentile (the owner asked
-why it would move; it was only my question). Phase 2 finished at 10:32 Central 2026-12-09 and misses gate 2 (below); paused for the owner's
-paper-framing decision. Nothing from phase 3 or 4 has been launched.
+why it would move; it was only my question). Phase 2 finished at 10:32 Central 2026-12-09 and misses gate 2 (below). Owner, about 12:00
+Central 2026-12-09: two-step closes as a negative ablation and phase 3 starts ("lets do 1"). The
+owner also wrote that distillation looks like a dead end and non-distillation methods are next;
+I pointed out that the dead end was two-step and that distillation is the one method that helped
+(0.242 to 0.257, perplexity 46.5 to 26.2). Phase 4 (the distilled second seed) stays in the plan
+until the owner says otherwise. Phase 3 is running; nothing from phase 4 has been launched.
+
+### Phase 3, running (`p3-probe`, launched 12:38 Central 2026-12-09)
+
+Hypothesis (standing rule 2): this targets under-converged pretraining from noisy 4,096-token
+steps (the suspected reason more text stops helping the NCM); we will know it has a pulse if
+batch noise dwarfs the shared signal in the gradient at the 600M, 1B and 2B checkpoints and the
+clip bites on most steps, and the held-out loss of two 100M-token arms shows which batch size
+uses a token better. Eye test: the 2026-12-08 one stands (no new best model).
+
+Built in 7048932: the generator trainer logs the gradient norm before clipping (mean since the
+last log line) and the share of steps the clip bit; `scripts/grad_noise.py` splits a batch's
+gradient at a saved checkpoint into shared signal and batch noise. Checks: suite 157 passed, 1
+skipped; CPU smoke of both.
+
+`p3-probe`: one Spot L40S (i-0a30a87084538cc57), 7-hour cap, 3 to 5 hours and $5 to $8
+expected. (1) Signal and noise at the final 600M, 1B and 2B NCM pretraining checkpoints, 64
+held-out batches of 4,096 tokens, plus the 1B checkpoint at 2,048 tokens as a check on the
+method (noise should double). (2) Two fresh 100M-token NCM pretraining probes on
+`pretrain-150m`, run side by side, differing only in tokens per optimizer step: 4,096 (24,414
+steps) against 131,072 (763 steps of 32 micro-batches of 4,096); same peak lr 6e-4, cosine to
+6e-5, warmup over the same 4.1M tokens (1,000 and 31 steps). My choices, not the owner's: the
+NCM and not the AR, the same lr for both arms, and no arm with a scaled lr. With 763 steps the
+large-batch arm is expected to end higher at equal tokens; the traces say why.
+
+### Phase 3, the part that needed no GPU: loss curves and schedules of the six full runs
+
+From the saved pretraining logs (`runs/{gen,ar}-full{600,1b,2b}/.../pretrain/log.jsonl`). All
+six runs use one recipe: 4,096 tokens per step, lr warmed over 1,000 steps to 6e-4, then a
+cosine down to 6e-5 stretched over the whole run, clip at 1.0, weight decay 0.1. Gradient norms
+were never logged. Held-out loss is 4 batches per evaluation, so it wobbles by about 0.02.
+
+| | tokens | held-out loss at the end | train loss, slope over the last 10% (per 100M tokens) |
+|---|---|---|---|
+| NCM (mean over the 15 levels) | 600M / 1B / 2B | 3.28 / 3.21 / 3.20 | -0.055 / -0.045 / -0.016 |
+| AR | 600M / 1B / 2B | 3.11 / 3.05 / 3.00 | -0.082 / -0.059 / -0.030 |
+
+Held-out loss at the same number of tokens read, in runs of different length (so at different
+points of the lr schedule):
+
+| tokens read | NCM: 600M run / 1B run / 2B run | AR: 600M run / 1B run / 2B run | lr there |
+|---|---|---|---|
+| 590M | 3.26 / 3.47 / 3.76 | 3.10 / 3.42 / 3.62 | 6e-5 / 2.5e-4 / 4.9e-4 |
+| 983M | - / 3.21 / 3.61 | - / 3.04 / 3.47 | - / 6e-5 / 3.3e-4 |
+
+In words:
+- For most of every run the loss is set by where the learning rate stands, not by how much
+  text has been read. The 2B NCM run, after reading 983M tokens, is 0.40 worse than the 1B run
+  that ended there; the gap closes only as its own lr comes down. That is what training looks
+  like when each step is mostly noise: the model hovers at a floor the lr sets, and the last
+  stretch of the cosine does the converging.
+- Every run is still improving when it stops, at the lowest lr, so none is converged in the
+  plain sense.
+- The NCM gains almost nothing from 1B to 2B at the end (3.21 to 3.20), where the AR still
+  gains 0.05 per step of data. Its four coarsest levels end at the same held-out loss in all
+  three runs (6.25 / 5.98 / 5.66 / 5.15 at 1B against 6.27 / 6.02 / 5.66 / 5.18 at 2B): the
+  plan levels learn nothing more from more text under this recipe.
+
+So the logs point to noise-limited steps but cannot say whether a larger batch would cure it;
+that is what `p3-probe` measures.
+
+Also checked while here: `generator_loss` is the mean over blocks, so a two-step model's five
+extra blocks do cut level 1's weight from 1/15 to 1/20. The phase 2 confound is real in the
+code; its size in ROUGE-L is still untested.
 
 ### Phase 2 as launched: the owner chose plan C (about 23:35 Central 2026-12-08)
 
