@@ -52,8 +52,8 @@ passes; `--two-step-span 7 11` is levels 8 to 12 counted from 1) and
 highest probability). Checks: suite 155 passed, 1 skipped; CPU smoke of two-step SFT on a span
 from a one-step checkpoint and generation every other and by confidence, full and cut short.
 
-- `p2-conf0` (step 0), launched 23:45 Central 2026-12-08, one on-demand A10G, 2-hour cap, about
-  $1 expected: confidence selection on `gen-2step-mf` at 12 levels, 1,500 questions,
+- `p2-conf0` (step 0), finished (result below), launched 23:45 Central 2026-12-08, one on-demand A10G, 2-hour cap, about
+  $1: confidence selection on `gen-2step-mf` at 12 levels, 1,500 questions,
   perplexity, the judge against the 1B AR seed 1 and against the plain NCM.
 - `gen-2step-span` (as written), launched 23:45 Central 2026-12-08, one Spot L40S
   (i-0fb40cccd41fb827d), 13-hour cap, about 10.5 hours and $17 expected: SFT from the 1B
@@ -61,6 +61,29 @@ from a one-step checkpoint and generation every other and by confidence, full an
   `gen-2step-mf` ran it (128 micro-batches of 1,024), then the 1,500 questions at 12 levels and
   perplexity. The judge and BERTScore follow in a separate A10G job (about $1.50). If Spot
   reclaims the instance, relaunch with the same command: it resumes from `last.pt`.
+
+### Phase 2, step 0: confidence unmasking on the existing model (`p2-conf0`, finished 00:43 Central 2026-12-09, exit 0, about $1)
+
+The random-halves two-step model (`gen-2step-mf`) at 12 levels, 1,500 questions, the first half
+of each two-pass level being each region's most probable picks. One A10G, 0.95 hours.
+
+| `gen-2step-mf`, 12 levels | ROUGE-L [95%] | doubled words | repeated pairs | GPT-2 large perplexity | wins / splits / loses against the AR | preferred against the AR [95%] | BERTScore | passes | seconds per answer (A10G) |
+|---|---|---|---|---|---|---|---|---|---|
+| first half by confidence | 0.234 [0.228, 0.240] | 5.5% | 21.7% | 41.9 | 4.7% / 25.7% / 69.7% | 0.18 [0.17, 0.20] | 0.09 | 16.3 | 0.47 |
+| first half every other (2026-11-27, `p1-evals`) | 0.234 [0.228, 0.240] | 5.1% | | 41.9 | 3.8% | 0.18 [0.17, 0.20] | 0.09 | 16.3 | |
+| plain NCM, one pass per level | 0.242 [0.236, 0.249] | 5.9% | 19.7% | 46.5 | 4.5% / 28.1% / 67.5% | 0.19 [0.18, 0.21] | 0.10 | 13.1 | |
+
+Confidence minus every other, paired: ROUGE-L +0.000 [-0.000, +0.001]. Confidence against the
+plain NCM, judged directly: preferred 0.47 [0.46, 0.49]; wins both orders 16.2%, splits 61.9%,
+loses both 21.9% (every other: 0.47, 16.1% / 62.3% / 21.6%).
+
+In words: choosing the first half by confidence changes nothing. The text scores the same as
+with every other position, is as unpredictable (41.9), has slightly more doubled words (5.5%
+against 5.1%), and the judge treats the two alike (4.7% against 3.8% outright wins over the AR
+is 14 questions of 1,500, inside the noise). No pulse by the proposal's test (doubled words at
+4.0% or lower). Under plan C the confidence variant gets no training run of its own unless the
+as-written run shows one. Seconds per answer are not comparable across rows (different
+machines), so only this run's is given.
 
 ### Phase 2 proposal (2026-12-08 night), as put to the owner
 
@@ -434,7 +457,7 @@ about $18) already trained that on all the 32-position levels of the 1B NCM, so 
 | | ROUGE-L [95%] | doubled words (bar: under 2.5%) | GPT-2 large perplexity (bar: under 25) | NCM wins both orders against the AR (bar: above plain) | NCM preferred against the AR [95%] | BERTScore | passes |
 |---|---|---|---|---|---|---|---|
 | plain NCM, 12 levels | 0.242 [0.236, 0.249] | 5.9% | 46.5 | 4.5% | 0.19 [0.18, 0.21] | 0.10 | 13 |
-| two-step, every other, 12 levels | 0.234 [0.228, 0.240] | 5.1% | 41.9 | 3.8% | 0.18 [0.17, 0.20] | 0.09 | 19 |
+| two-step, every other, 12 levels | 0.234 [0.228, 0.240] | 5.1% | 41.9 | 3.8% | 0.18 [0.17, 0.20] | 0.09 | 16 |
 
 Two-step against plain directly: the judge prefers two-step on 0.47 [0.46, 0.48] of questions;
 it wins both orders on 16.1%, splits on 62.3% and loses both on 21.6%.
@@ -443,7 +466,8 @@ In words: the two-step model already trained misses all three bars and reads sli
 the plain model to the judge. It differs from the phase 2 design in two ways (second pass trained
 on random halves of every 32-position level, not a fixed even / odd stride on levels 8 to 12
 only; small length regression from BLANK), so it is evidence, not a verdict. But it moved doubled
-words by 0.8 points where the gate needs 3.4, with 6 more passes.
+words by 0.8 points where the gate needs 3.4, with 3 more passes (16 against 13;
+the 19 printed here until 2026-12-08 was wrong: at 12 levels only three levels take two passes).
 
 ## Read this first: every AR benchmark before 2026-12-02 hid the AR's start token
 
@@ -3248,8 +3272,8 @@ one-step), paired:
 | one-step (`gen-sft-big`), 15 levels | 0.243 [0.237, 0.250] | | 5.6% | 1.07x | 26% / 51% | 16 |
 | two-step, every other, 15 levels | 0.235 [0.228, 0.241] | -0.009 [-0.012, -0.006] | 4.8% | 1.16x | 20% / 62% | 22 |
 | two-step, Mean-Field, 15 levels | 0.234 [0.228, 0.241] | -0.009 [-0.012, -0.006] | 5.2% | 1.16x | | 22 |
-| two-step, every other, 12 levels | 0.234 [0.228, 0.240] | -0.009 [-0.012, -0.006] | 5.1% | 1.16x | | 19 |
-| two-step, Mean-Field, 12 levels | 0.234 [0.228, 0.240] | -0.009 [-0.012, -0.006] | 5.5% | 1.16x | | 19 |
+| two-step, every other, 12 levels | 0.234 [0.228, 0.240] | -0.009 [-0.012, -0.006] | 5.1% | 1.16x | | 16 (corrected 2026-12-08: 19 was wrong) |
+| two-step, Mean-Field, 12 levels | 0.234 [0.228, 0.240] | -0.009 [-0.012, -0.006] | 5.5% | 1.16x | | 16 (corrected 2026-12-08: 19 was wrong) |
 
 Mean-Field minus every other, 15 levels: -0.000 [-0.000, +0.000].
 
