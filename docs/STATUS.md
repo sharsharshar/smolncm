@@ -2,7 +2,7 @@
 
 ## Standing rules from the owner (2026-12-08): read these every session
 
-The owner announced three rules and listed two; the third was not supplied (asked at Gate 1).
+There are two rules; the owner confirmed on 2026-12-09 that "three" was a typo.
 
 1. Mandatory 10-example eye test. No new training run may be proposed until 10 random validation
    outputs (5 short, 5 long) from the current best model are printed beside the AR's answer and
@@ -36,8 +36,51 @@ Hard rules:
 | 3 | Pretraining loss curves, gradient norms and learning-rate schedules for 600M, 1B, 2B (4,096-token batches); a 100M-token probe at 4,096 against 131,072 effective batch. | $5 to $10 | The loss and gradient-norm comparison, and whether pretraining was under-converged. |
 | 4 | After gates 1 to 3: second SFT seed for the distilled 1B NCM ($14, 1B greedy teacher). Main table prints plain and distilled NCM with total parameters (263.7M with the tokenizer against the AR's 135M) and FLOPs per token (4.4x against 1.0x). | $14 | |
 
-Phase 1 is finished (23:12 Central 2026-12-08) and waits at gate 1 for the owner's sign-off.
-Nothing from phase 2, 3 or 4 has been started.
+Phase 1 finished at 23:12 Central 2026-12-08 and the owner signed off gate 1 on 2026-12-09.
+Owner decisions the same day: phase 2 is to be proposed both as written (even / odd stride) and
+with the confidence-unmasking variant; no compiled-NCM rerun on real questions unless it helps a
+later step (it does not: no gate reads it); level 0 stays at the 70th percentile (the owner asked
+why it would move; it was only my question). Nothing from phase 2, 3 or 4 has been launched.
+
+### Phase 2 proposal (2026-12-09), waiting for the owner's choice of plan
+
+Hypothesis (standing rule 2): this targets words written twice at the seams between positions
+that are picked in the same pass without seeing each other (5.9% doubled words, perplexity
+46.5); we will know it has a pulse if the doubled-word rate on the 1,500 questions falls to
+4.0% or lower (plain 5.9%, the old two-step model 5.1%).
+
+What earlier runs already say, so the box is honest: two-step has been trained twice
+(`gen-2step-long`, about $5, fixed every other; `gen-2step-mf`, about $18, random halves), both
+on the 32-position levels only. Doubled words fell from 5.6% to 4.8% and nothing else improved;
+the second pass was barely more accurate than the first (79 / 81% and less). And `gap-diag`
+found doubled words at 3.1% even with the true codes for levels 1 to 6, against gate 2's bar of
+2.5%, so most doubling is set before level 8. What is new in phase 2: the 16- and 24-position
+levels (levels 8 and 9) get two passes too, and the first half can be chosen by confidence. My
+expectation, stated before the run: a small drop in doubled words and a miss on all three bars.
+
+Design as I read it (levels counted from 1 as in `DESIGN.md`: levels 8 to 12 have 16, 24, 32,
+32, 32 positions per region; training keeps 15 levels with 13 to 15 one-step; inference at 12
+levels takes 18 passes against 13): as written, the second pass is trained on the fixed even /
+odd split and decoded the same way; the confidence variant trains the second pass on random
+halves and at inference keeps, in each region, the half of the first pass's picks with the
+highest probability. SFT from the 1B pretrained checkpoint with the standard recipe (1,525
+steps of 131,072 tokens), one seed, so each pairs with `gen-sft-big`.
+
+Plans offered (estimates; a two-step SFT is about 10.5 L40S hours, $17 on Spot or $20 to $21
+on demand, plus about $2.50 for the six-metric evaluation on an A10G):
+
+- Step 0 in every plan, about $1.50, no training: confidence selection on the existing
+  random-halves model (`gen-2step-mf`) at 12 levels, all six metrics.
+- Plan A, about $40 to $45: two SFT runs, one per variant.
+- Plan B, about $20 to $22: one SFT run on random halves at levels 8 to 12, decoded both even /
+  odd and by confidence. The even / odd result then comes from a model not trained on that
+  exact split.
+- Plan C, about $20 to $22 now: the as-written run only; the confidence run follows only if
+  step 0 or the as-written run shows a pulse.
+
+Not yet built: the level range for two-step (today it is tied to the 32-position levels) and
+the confidence selector. Check before any launch: the suite's two-step tests extended to the
+new range and selector, and a CPU smoke run of training and generation.
 
 ## Phase 1 results (2026-12-08)
 
