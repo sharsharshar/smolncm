@@ -93,6 +93,107 @@ questions now, not a third, and on those the two models tie; on the other 88% th
 precision (0.10) than on recall (0.04): its answers hold more wrong words rather than less of the
 reference. Even where the AR runs on, the judge picks the NCM outright on only 7% to 13%.
 
+### Level 0 at the 50th, 60th and 70th percentile (`p1-evals`, finished 19:52 Central 2026-12-08, exit 0, about $2.40)
+
+The plain 1B NCM (`gen-sft-big`) at 12 levels on the 1,500 questions, with only the percentile of
+level 0's length guess changed; no retraining. One A10G (`g5.xlarge`), 2.4 hours with the judge
+pairs below. The judge is Qwen2.5-7B against the 1B AR seed 1, both orders. The 70th-percentile
+row is rerun here; its text equals the saved file's on 1,062 of 1,500 questions (another GPU
+type) with the same score, and its judge cells are the saved file's (`judge-fix-a`).
+
+| percentile | ROUGE-L [95%] | change vs 70th, paired [95%] | precision / recall | doubled words | repeated word pairs | length vs reference | GPT-2 large perplexity | judge: NCM preferred [95%] | NCM wins both orders / split / AR wins both | BERTScore (AR 0.28) | s per answer (A10G) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 50th | 0.245 [0.239, 0.252] | +0.003 [+0.000, +0.005] | 0.263 / 0.250 | 5.8% | 18.7% | 1.00x | 47.8 | 0.20 [0.19, 0.22] | 4.9% / 29.8% / 65.3% | 0.11 | 0.40 |
+| 60th | 0.244 [0.237, 0.251] | +0.001 [-0.000, +0.004] | 0.256 / 0.254 | 5.8% | 19.1% | 1.02x | 47.0 | 0.20 [0.19, 0.21] | 4.5% / 29.2% / 66.3% | 0.11 | 0.40 |
+| 70th (default) | 0.242 [0.236, 0.249] | | 0.250 / 0.258 | 5.9% | 19.7% | 1.06x | 46.5 | 0.19 [0.18, 0.21] | 4.5% / 28.1% / 67.5% | 0.10 | 0.40 |
+
+| percentile | one-region references (n=64) | change vs 70th [95%] | shortest quarter, up to 137 tokens (n=377) | change vs 70th [95%] | by length (1, 2-4, 5-8, 9-16 regions) | regions: too few / exact / too many | mean regions (7.75 needed) |
+|---|---|---|---|---|---|---|---|
+| 50th | 0.396 [0.312, 0.486] | +0.040 [+0.005, +0.090] | 0.287 [0.268, 0.307] | +0.011 [+0.003, +0.020] | 0.396 / 0.264 / 0.259 / 0.212 | 37% / 23% / 40% | 7.72 |
+| 60th | 0.376 [0.291, 0.466] | +0.019 [-0.002, +0.054] | 0.281 [0.261, 0.301] | +0.005 [-0.000, +0.012] | 0.376 / 0.260 / 0.259 / 0.212 | 31% / 24% / 44% | 8.02 |
+| 70th | 0.356 [0.274, 0.443] | | 0.276 [0.256, 0.297] | | 0.356 / 0.257 / 0.260 / 0.212 | 26% / 23% / 51% | 8.37 |
+
+The 0.356 baseline in the directive is the one-region bucket of the by-length split (64
+questions), so both readings of "shortest quarter" are given.
+
+In words: the 50th percentile is the better default by a small margin. Answers come out the
+reference's length on average instead of 6% long, the shortest answers gain 0.04 (0.356 to 0.396
+on a bucket of only 64 questions, so the interval is wide) and nothing longer loses. It is a
+length fix only: the model still guesses the exact number of regions on 23% of questions at every
+percentile, so a lower percentile trades canvases that are too big for canvases that are too
+small one for one. Doubled words, perplexity, the judge (0.20 against 0.19, outright wins 4.9%
+against 4.5%) and BERTScore do not move beyond noise. The two AR seeds score 0.50 and 0.53 on the
+one-region bucket, so the short-answer gap narrows by about a quarter; it does not close. Not
+changed in the code: the default stays at 0.7 until the owner says.
+
+### Soft decisions on the existing 1B model (`soft-dec`, finished 18:50 Central 2026-12-08, exit 0, about $1.30)
+
+The owner's addition of 2026-12-08. The same plain 1B NCM at 12 levels, no retraining: every level
+adds the probability-weighted average of its codebook to the canvas instead of the picked entry
+and the words are decoded from that canvas (`--soft-decisions`), at three mixture temperatures;
+picked entries still decide BLANK and MORE. One A10G, 1.3 hours. Perplexity on all three, the judge on the best by ROUGE-L (0.5).
+
+| soft temperature | ROUGE-L [95%] | change vs hard picks, paired [95%] | precision / recall | doubled words | repeated word pairs | GPT-2 large perplexity | by length | shortest quarter change [95%] | s per answer (A10G) |
+|---|---|---|---|---|---|---|---|---|---|
+| hard picks (default) | 0.242 [0.236, 0.249] | | 0.250 / 0.258 | 5.9% | 19.7% | 46.5 | 0.356 / 0.257 / 0.260 / 0.212 | | 0.40 |
+| 1.0 | 0.208 [0.199, 0.216] | -0.035 [-0.039, -0.031] | 0.322 / 0.193 | 27.8% | 36.9% | 26.9 | 0.373 / 0.269 / 0.227 / 0.151 | +0.009 [-0.001, +0.020] | 0.39 |
+| 0.5 | 0.247 [0.239, 0.254] | +0.004 [+0.001, +0.007] | 0.261 / 0.260 | 6.9% | 33.6% | 20.8 | 0.378 / 0.281 / 0.267 / 0.204 | +0.022 [+0.015, +0.030] | 0.38 |
+| 0.25 | 0.234 [0.226, 0.241] | -0.009 [-0.012, -0.006] | 0.249 / 0.245 | 8.6% | 34.0% | 23.3 | 0.361 / 0.270 / 0.253 / 0.192 | +0.010 [+0.003, +0.018] | 0.38 |
+
+| judge pair (soft 0.5 first) | first preferred [95%] | first wins both orders / split / second wins both | BERTScore, first / second |
+|---|---|---|---|
+| soft 0.5 against the 1B AR seed 1 | 0.21 [0.19, 0.22] | 6.3% / 28.3% / 65.4% | 0.08 / 0.28 |
+| plain NCM against the 1B AR seed 1 (`judge-fix-a`) | 0.19 [0.18, 0.21] | 4.5% / 28.1% / 67.5% | 0.10 / 0.28 |
+| soft 0.5 against the plain NCM | 0.50 [0.49, 0.52] | 20.9% / 59.5% / 19.5% | 0.08 / 0.10 |
+
+In words: soft decisions at temperature 0.5 are a real but mixed change, not a free win. ROUGE-L
+rises a little (+0.004), most on short and middle-length answers, and perplexity falls from 46.5
+to 20.8, under the 25 that gate 2 asks of a trained fix. But the text does not read better: the
+judge cannot tell it from the plain NCM (0.50, outright wins 21% against 20%), BERTScore falls
+(0.10 to 0.08), doubled words rise (5.9% to 6.9%) and repeated word pairs nearly double (20% to
+34%). Read by eye, long answers loop ("the x-axis and the x-axis and ...", "animal animal
+animal"), and a loop of common words is what GPT-2 scores as likely, so part of the perplexity
+drop is repetition rather than fluency (how much was not measured). This is the case hard rule 1
+exists for: perplexity alone would have called it a win. At temperature 1.0 the canvas blurs and
+over a quarter of all words are doubled; 0.25 is between. Soft decisions were never seen in training here (the NCM reference
+trains with them), so this tests the switch at inference only. Not made the default.
+
+### Judge on the two small-batch pairs (`p1-evals`)
+
+The leftover from the 2026-12-02 AR reruns: the small-batch NCMs against the corrected small-batch
+ARs, same judge, both orders.
+
+| pair | NCM ROUGE-L | AR ROUGE-L | NCM preferred [95%] | NCM wins both orders / split / AR wins both | BERTScore NCM / AR | was, on the old AR answers |
+|---|---|---|---|---|---|---|
+| 600M, small-batch SFT | 0.219 | 0.248 | 0.34 [0.32, 0.35] | 11.4% / 43.8% / 44.8% | 0.04 / 0.12 | 0.35, 0.12 |
+| 1B, small-batch SFT | 0.222 | 0.241 | 0.35 [0.33, 0.36] | 12.1% / 44.7% / 43.3% | 0.05 / 0.10 | 0.36, 0.09 |
+
+In words: nothing changed, as the scores predicted. These ARs still run to the limit on a fifth
+of the questions with the start token in view, so the judge still prefers the NCM on about a third
+of questions, three times as often outright (11% to 12%) as against the large-batch ARs (4%). The
+judge's order bias is also twice as large here (0.21 against 0.11), which I read as the judge
+finding these two hard to tell apart.
+
+### The existing two-step model against gate 2's bars (`p1-evals`, no training)
+
+Phase 2 proposes two-step (even / odd) decoding of the fine levels. `gen-2step-mf` (2026-11-27,
+about $18) already trained that on all the 32-position levels of the 1B NCM, so its saved
+12-level every-other answers were scored against the three bars of gate 2 before any new run.
+
+| | ROUGE-L [95%] | doubled words (bar: under 2.5%) | GPT-2 large perplexity (bar: under 25) | NCM wins both orders against the AR (bar: above plain) | NCM preferred against the AR [95%] | BERTScore | passes |
+|---|---|---|---|---|---|---|---|
+| plain NCM, 12 levels | 0.242 [0.236, 0.249] | 5.9% | 46.5 | 4.5% | 0.19 [0.18, 0.21] | 0.10 | 13 |
+| two-step, every other, 12 levels | 0.234 [0.228, 0.240] | 5.1% | 41.9 | 3.8% | 0.18 [0.17, 0.20] | 0.09 | 19 |
+
+Two-step against plain directly: the judge prefers two-step on 0.47 [0.46, 0.48] of questions;
+it wins both orders on 16.1%, splits on 62.3% and loses both on 21.6%.
+
+In words: the two-step model already trained misses all three bars and reads slightly worse than
+the plain model to the judge. It differs from the phase 2 design in two ways (second pass trained
+on random halves of every 32-position level, not a fixed even / odd stride on levels 8 to 12
+only; small length regression from BLANK), so it is evidence, not a verdict. But it moved doubled
+words by 0.8 points where the gate needs 3.4, with 6 more passes.
+
 ## Read this first: every AR benchmark before 2026-12-02 hid the AR's start token
 
 The benchmark called the AR's `generate()` without an attention mask. The start token in front of
@@ -219,10 +320,10 @@ AR, more than twice what it is worth to the NCM (+0.019 to +0.021), where before
 less. And the large-batch NCM (0.242 at 1B) is level with the small-batch AR (0.241, difference
 +0.001 [-0.004, +0.006]), so the NCM-vs-AR gap at the old recipe (0.019 to 0.029) is a third to a
 half of the gap at the recipe both models now use. The judge and BERTScore for the small-batch
-pairs were not redone.
+pairs were redone on 2026-12-08 (`p1-evals`, in the phase 1 results above): unchanged, 0.34 and 0.35.
 
-Not rerun: the loop guards, the sampled 600M AR, the judge on the small-batch pairs, and the AR
-side of `gap-diag`.
+Not rerun: the loop guards and the sampled 600M AR. The judge on the small-batch pairs and the AR
+side of `gap-diag` were redone on 2026-12-08 (phase 1 results above).
 
 Sampled 1B AR, redone (`ar-rebench-e`, ended 07:56 Central, about $2.35): temperature 0.6, top-p
 0.9 scores 0.293 [0.285, 0.301] (seed 0) and 0.295 [0.287, 0.303] (seed 1), against greedy 0.298
@@ -275,14 +376,15 @@ Main comparison. NCM: 30 layers, 170.1M parameters, 15 levels, BLANK length mach
 at percentile 0.7. AR: SmolLM2-135M shape, greedy, no loop guard. "Small" SFT is 2,048 tokens x
 48,000 steps (98M tokens); "large" is 131,072 x 1,525 (200M tokens, the 10B AR's recipe). AR rows
 are from the 2026-12-02 reruns with the start token visible, with the earlier figure in
-brackets; the judge and BERTScore cells of the two small-batch AR rows were not redone.
+brackets; the judge and BERTScore cells of the two small-batch AR rows are from `p1-evals`
+(2026-12-08).
 
 | model | pretraining tokens | SFT | ROUGE-L [95%] | AR - NCM, paired [95%] | judge: NCM preferred | BERTScore | doubled words | hits 512 limit | source |
 |---|---|---|---|---|---|---|---|---|---|
 | NCM | 600M | small | 0.219 [0.213, 0.225] | | | 0.04 | 6.4% | 0% | eval1500 |
-| AR | 600M | small | 0.248 [0.241, 0.255] (was 0.244) | 0.029 [0.024, 0.034] (was 0.025) | not redone (0.35 on the old answers) | not redone (0.12) | 2.8% | 20% | ar-rebench-d |
+| AR | 600M | small | 0.248 [0.241, 0.255] (was 0.244) | 0.029 [0.024, 0.034] (was 0.025) | 0.34 [0.32, 0.35] (was 0.35) | NCM 0.04, AR 0.12 | 2.8% | 20% | ar-rebench-d, p1-evals |
 | NCM | 1B | small | 0.222 [0.216, 0.228] | | | 0.05 | 6.2% | 0% | eval1500 |
-| AR | 1B | small | 0.241 [0.234, 0.248] (was 0.237) | 0.019 [0.015, 0.024] (was 0.015) | not redone (0.36 on the old answers) | not redone (0.09) | 2.4% | 20% | ar-rebench-d |
+| AR | 1B | small | 0.241 [0.234, 0.248] (was 0.237) | 0.019 [0.015, 0.024] (was 0.015) | 0.35 [0.33, 0.36] (was 0.36) | NCM 0.05, AR 0.10 | 2.4% | 20% | ar-rebench-d, p1-evals |
 | NCM | 600M | large | 0.239 [0.232, 0.245] | | | 0.09 | 6.2% | 0% | gen600-sft-big |
 | AR | 600M | large | 0.294 [0.286, 0.302] (was 0.260) | see seed means | 0.20 [0.19, 0.21] (was 0.31) | NCM 0.09, AR 0.27 | 1.6% | 9% | ar-rebench-a, judge-fix-b |
 | NCM, SFT seed 1 | 600M | large | 0.239 [0.233, 0.245] | | | | 6.2% | 0% | gen600-sft-seed1 |
