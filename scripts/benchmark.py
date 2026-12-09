@@ -85,8 +85,9 @@ def main() -> None:
                         help="NCM with a trim level: switch its cut off (the same model, only level 1 trims)")
     parser.add_argument("--pad-stop", choices=("sample", "map"), default="sample",
                         help="NCM pad_regions models: each region decides padding alone, or one most likely end point")
-    parser.add_argument("--two-step-select", choices=("alternate", "mean_field"), default="alternate",
-                        help="NCM two-step levels: choose every other position first, or the Mean-Field half per region")
+    parser.add_argument("--two-step-select", choices=("alternate", "mean_field", "confidence"), default="alternate",
+                        help="NCM two-step levels: choose every other position first, the Mean-Field half per region, "
+                             "or the half of each region whose picks are most probable")
     parser.add_argument("--soft-decisions", action="store_true",
                         help="NCM: each level adds its codebook mixture to the canvas instead of the picked code")
     parser.add_argument("--soft-temperature", type=float, default=1.0,

@@ -613,6 +613,52 @@ def test_two_step_generation_adds_one_pass_per_full_resolution_level(tiny_config
     assert not torch.allclose(a, b)
 
 
+def test_two_step_span_moves_the_two_pass_levels(tiny_config):
+    # The span names the levels chosen in two passes, full resolution or not; the levels after
+    # it go back to one pass.
+    from dataclasses import replace
+
+    from smolncm.generator.teacher import half_chosen_canvas
+
+    tok, plain, config = _two_step_setup(tiny_config)
+    config = replace(config, two_step_span=(2, 3))
+    assert config.two_step_levels == (2, 3)
+    batch = make_batch(config, true_regions=[3], canvas_regions=[3], prompt_lens=[2])
+    one = build_teacher_inputs(batch, tok, plain, corrupt=False)
+    two = build_teacher_inputs(batch, tok, config, corrupt=False)
+    assert two.block_levels == (0, 1, 2, 2, 3, 3, 4)
+    assert [c is not None for c in two.chosen] == [False, False, False, True, False, True, False]
+    even = torch.arange(one.labels[2].shape[1]) % 2 == 0  # the 4-position level
+    assert torch.equal(torch.where(even, two.labels[2], two.labels[3]), one.labels[2])
+    assert (two.labels[2][:, ~even] == IGNORE).all() and (two.labels[3][:, even] == IGNORE).all()
+    assert torch.equal(two.labels[6], one.labels[4]), "the level after the span is one pass again"
+    ids = tok.encode(batch.answer)
+    expected = half_chosen_canvas(tok, 2, tok.quantizer.canvas_from_ids(ids[:2]), ids[2])
+    assert torch.allclose(two.canvases[3], expected, atol=1e-5)
+    settings = GenerationSettings(seed=0, max_more=0, regions_override=2)
+    base = generate(NCMGenerator(plain).eval(), tok, [3, 4, 5], settings)
+    assert generate(NCMGenerator(config).eval(), tok, [3, 4, 5], settings).generator_passes == base.generator_passes + 2
+    for bad in ((0, 2), (3, 2), (2, 5)):
+        with pytest.raises(ValueError):
+            replace(config, two_step_span=bad)
+    with pytest.raises(ValueError):
+        replace(plain, two_step_span=(2, 3))
+
+
+def test_confidence_first_half_keeps_each_regions_surest_picks():
+    from smolncm.generator.generate import confidence_first
+
+    # Two regions of 4 positions. Confidence is the probability of the code that was picked, so a
+    # position that picked an unlikely code is not kept even when its top option is very likely.
+    logits = torch.zeros(8, 5)
+    for position, margin in enumerate((3.0, 0.5, 2.0, 1.0, 0.2, 4.0, 0.1, 1.5)):
+        logits[position, 0] = margin
+    picked = torch.zeros(8, dtype=torch.long)
+    assert confidence_first(logits, picked, per_region=4).tolist() == [True, False, True, False, False, True, False, True]
+    picked[0] = 1  # the surest position sampled an unlikely code
+    assert confidence_first(logits, picked, per_region=4).tolist() == [False, False, True, True, False, True, False, True]
+
+
 def test_a_one_step_checkpoint_can_start_a_two_step_model(tiny_config, tmp_path):
     from dataclasses import asdict
 

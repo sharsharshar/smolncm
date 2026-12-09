@@ -49,8 +49,10 @@ class GenerationSettings:
     levels: int | None = None
     # Two-step levels: which half is chosen first. "alternate" is every other position (what
     # two_step models train on); "mean_field" takes, per region, the half that Mean-Field Parallel
-    # Decoding (arXiv 2606.15805) scores highest, which keeps look-alike positions apart. Use it
-    # only with a two_step_random model.
+    # Decoding (arXiv 2606.15805) scores highest, which keeps look-alike positions apart;
+    # "confidence" keeps, per region, the half of the first pass's picks with the highest
+    # probability (MaskGIT's rule with two steps). Use the last two only with a two_step_random
+    # model, whose second pass has seen arbitrary halves.
     two_step_select: str = "alternate"
     # pad_regions models only: "sample" lets each region's level-1 pick decide on its own whether it
     # is padding (the answer then ends at the first padded region); "map" picks one end point that
@@ -216,6 +218,8 @@ def _generate_one(
             # sees the hard picks even with soft decisions: that canvas is built by the training code.
             if settings.two_step_select == "mean_field":
                 first = mean_field_first(logits, config.schedule[level], settings.mean_field_rounds)
+            elif settings.two_step_select == "confidence":
+                first = confidence_first(logits, picked, config.schedule[level])
             else:
                 first = torch.arange(len(picked), device=picked.device) % 2 == 0
             second = run.level(level, half_chosen_canvas(tokenizer, level, so_far, picked[None], first), chosen=first)
@@ -371,6 +375,20 @@ def mean_field_first(logits: Tensor, per_region: int, rounds: int = 2) -> Tensor
             q = torch.sigmoid(c - (d @ q[..., None])[..., 0])
         keep = q.topk((per_region + 1) // 2, dim=-1).indices
         first = torch.zeros_like(q, dtype=torch.bool).scatter_(1, keep, True)
+    return first.view(-1)
+
+
+def confidence_first(logits: Tensor, picked: Tensor, per_region: int) -> Tensor:
+    """(n, options), (n,) picked IDs -> (n,) bool: the half of each region to keep from the first
+    pass, the positions whose picked code has the highest probability.
+
+    Taken per region, as mean_field_first does: regions are written independently, and a global
+    cut could leave one region with nothing kept for its second pass to read.
+    """
+    with torch.autocast(device_type=logits.device.type, enabled=False):
+        probs = logits.float().softmax(dim=-1).gather(1, picked[:, None])[:, 0].view(-1, per_region)
+        keep = probs.topk((per_region + 1) // 2, dim=-1).indices
+        first = torch.zeros_like(probs, dtype=torch.bool).scatter_(1, keep, True)
     return first.view(-1)
 
 

@@ -55,6 +55,11 @@ class GeneratorConfig:
     # probability 1/2) instead of every other position, so generation may pick the first half by
     # any rule, e.g. Mean-Field Parallel Decoding (arXiv 2606.15805).
     two_step_random: bool = False
+    # Which levels are chosen in two passes: 0-based first and last, both included. None keeps
+    # the full-resolution levels. The owner's phase 2 (2026-12-08) puts two passes on levels 8 to
+    # 12 counted from 1, the 16- and 24-position levels included, and leaves the levels a
+    # 12-level run never reaches at one pass.
+    two_step_span: tuple[int, int] | None = None
     # Length fix: on a too-big SFT canvas the spare regions stay, and every level learns to fill
     # them with padding (level 1 with an all-PAD region's code) instead of level 1 trimming them
     # with BLANK. Generation then never trims and the answer ends at the first PAD, so a long
@@ -109,9 +114,12 @@ class GeneratorConfig:
 
     @property
     def two_step_levels(self) -> tuple[int, ...]:
-        """0-based levels chosen in two passes: the full-resolution ones, when two_step is on."""
+        """0-based levels chosen in two passes when two_step is on: two_step_span's levels, or
+        the full-resolution ones without a span."""
         if not self.two_step:
             return ()
+        if self.two_step_span is not None:
+            return tuple(range(self.two_step_span[0], self.two_step_span[1] + 1))
         return tuple(k for k, positions in enumerate(self.schedule) if positions == self.region_size)
 
     @property
@@ -174,6 +182,13 @@ def _validate(config: GeneratorConfig) -> None:
         # a rollout run differs from the plain model in one thing.
         if config.corrective_targets or config.two_step or config.pad_regions or config.trim_level is not None:
             raise ValueError("rollout does not combine with corrective_targets, two_step, pad_regions or trim_level")
+    if config.two_step_span is not None:
+        if not config.two_step:
+            raise ValueError("two_step_span needs two_step")
+        first, last = config.two_step_span
+        # Level 1 (0-based 0) carries BLANK and MORE, which are decided in one pass.
+        if not 1 <= first <= last < len(config.schedule):
+            raise ValueError(f"two_step_span must be 0-based first <= last, after level 1 and inside the schedule, got {config.two_step_span}")
     if config.trim_level is not None:
         if not 1 <= config.trim_level < len(config.schedule):
             raise ValueError(f"trim_level must be a 0-based level after level 1, got {config.trim_level}")
@@ -181,7 +196,7 @@ def _validate(config: GeneratorConfig) -> None:
         # the spare regions are filled with; two-step levels would need a second cut per pass.
         if config.pad_regions or config.corrective_targets:
             raise ValueError("trim_level does not combine with pad_regions or corrective_targets")
-        if any(positions == config.region_size for positions in config.schedule[: config.trim_level + 1]) and config.two_step:
+        if any(level <= config.trim_level for level in config.two_step_levels):
             raise ValueError("trim_level must come before every two-step level")
         if not 0.0 <= config.trim_sketch_share <= 1.0:
             raise ValueError(f"trim_sketch_share must be in [0, 1], got {config.trim_sketch_share}")
