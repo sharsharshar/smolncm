@@ -36,13 +36,33 @@ Hard rules:
 | 3 | Pretraining loss curves, gradient norms and learning-rate schedules for 600M, 1B, 2B (4,096-token batches); a 100M-token probe at 4,096 against 131,072 effective batch. | $5 to $10 | The loss and gradient-norm comparison, and whether pretraining was under-converged. |
 | 4 | After gates 1 to 3: second SFT seed for the distilled 1B NCM ($14, 1B greedy teacher). Main table prints plain and distilled NCM with total parameters (263.7M with the tokenizer against the AR's 135M) and FLOPs per token (4.4x against 1.0x). | $14 | |
 
-Phase 1 finished at 23:12 Central 2026-12-08 and the owner signed off gate 1 on 2026-12-09.
-Owner decisions the same day: phase 2 is to be proposed both as written (even / odd stride) and
+Phase 1 finished at 23:12 Central 2026-12-08 and the owner signed off gate 1 that night (about
+23:20 Central). Owner decisions with the sign-off: phase 2 is to be proposed both as written (even / odd stride) and
 with the confidence-unmasking variant; no compiled-NCM rerun on real questions unless it helps a
 later step (it does not: no gate reads it); level 0 stays at the 70th percentile (the owner asked
-why it would move; it was only my question). Nothing from phase 2, 3 or 4 has been launched.
+why it would move; it was only my question). Phase 2 is running (see "Phase 2, running" below); nothing from phase 3 or 4 has been launched.
 
-### Phase 2 proposal (2026-12-09), waiting for the owner's choice of plan
+### Phase 2, running: the owner chose plan C (about 23:35 Central 2026-12-08)
+
+Plan C: step 0, then the as-written run; a confidence training run only if either shows a pulse
+(doubled words at 4.0% or lower). The owner also allowed the SFT job to run on demand at about
+$20 to $21 if Spot has no capacity. Built in aafa8ef: `two_step_span` (which levels get two
+passes; `--two-step-span 7 11` is levels 8 to 12 counted from 1) and
+`--two-step-select confidence` (each region keeps the half of its first-pass picks with the
+highest probability). Checks: suite 155 passed, 1 skipped; CPU smoke of two-step SFT on a span
+from a one-step checkpoint and generation every other and by confidence, full and cut short.
+
+- `p2-conf0` (step 0), launched 23:45 Central 2026-12-08, one on-demand A10G, 2-hour cap, about
+  $1 expected: confidence selection on `gen-2step-mf` at 12 levels, 1,500 questions,
+  perplexity, the judge against the 1B AR seed 1 and against the plain NCM.
+- `gen-2step-span` (as written), launched 23:45 Central 2026-12-08, one Spot L40S
+  (i-0fb40cccd41fb827d), 13-hour cap, about 10.5 hours and $17 expected: SFT from the 1B
+  pretrained checkpoint, fixed even / odd split at 0-based levels 7 to 11, the recipe as
+  `gen-2step-mf` ran it (128 micro-batches of 1,024), then the 1,500 questions at 12 levels and
+  perplexity. The judge and BERTScore follow in a separate A10G job (about $1.50). If Spot
+  reclaims the instance, relaunch with the same command: it resumes from `last.pt`.
+
+### Phase 2 proposal (2026-12-08 night), as put to the owner
 
 Hypothesis (standing rule 2): this targets words written twice at the seams between positions
 that are picked in the same pass without seeing each other (5.9% doubled words, perplexity
@@ -52,7 +72,8 @@ that are picked in the same pass without seeing each other (5.9% doubled words, 
 What earlier runs already say, so the box is honest: two-step has been trained twice
 (`gen-2step-long`, about $5, fixed every other; `gen-2step-mf`, about $18, random halves), both
 on the 32-position levels only. Doubled words fell from 5.6% to 4.8% and nothing else improved;
-the second pass was barely more accurate than the first (79 / 81% and less). And `gap-diag`
+the second pass was barely more accurate than the first (79 / 81% and less; in `gen-2step-mf`'s
+final evaluation 87.9 / 88.2, 72.3 / 72.7, 63.1 / 64.3, 56.9 / 55.8, 50.2 / 51.3, 45.6 / 45.9%). And `gap-diag`
 found doubled words at 3.1% even with the true codes for levels 1 to 6, against gate 2's bar of
 2.5%, so most doubling is set before level 8. What is new in phase 2: the 16- and 24-position
 levels (levels 8 and 9) get two passes too, and the first half can be chosen by confidence. My
