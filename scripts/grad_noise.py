@@ -8,17 +8,20 @@ Every checkpoint is measured on the same batches, drawn as training draws them.
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from smolncm.data.pairs import PairDataset
-from smolncm.generator.batching import CanvasMix, to_device, to_generator_batch
-from smolncm.generator.grad_noise import gradient_noise
-from smolncm.generator.train import load_generator
-from smolncm.tokenizer.checkpoint import load_tokenizer
-from smolncm.train_utils import autocast_for
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from smolncm.data.pairs import PairDataset  # noqa: E402
+from smolncm.generator.batching import CanvasMix, to_device, to_generator_batch  # noqa: E402
+from smolncm.generator.grad_noise import gradient_noise  # noqa: E402
+from smolncm.generator.train import load_generator  # noqa: E402
+from smolncm.tokenizer.checkpoint import load_tokenizer  # noqa: E402
+from smolncm.train_utils import autocast_for  # noqa: E402
 
 
 def main() -> None:
