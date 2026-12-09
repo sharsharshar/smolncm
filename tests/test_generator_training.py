@@ -96,6 +96,9 @@ def test_pretraining_then_sft_end_to_end(tiny_config, tmp_path):
     assert load_generator(tmp_path / "sft" / "generator.pt", "cpu").config.layers == 2
     records = [json.loads(line) for line in (tmp_path / "sft" / "log.jsonl").read_text().splitlines()]
     assert sum("eval" in r for r in records) == 1 and any(r.get("level0") is not None for r in records)
+    # The norm before clipping, averaged since the last log line, and how often the clip bit.
+    logged = [r for r in records if "loss" in r]
+    assert all(r["grad_norm"] > 0 and 0.0 <= r["clipped"] <= 1.0 for r in logged)
 
 
 def test_weight_averages_are_saved_next_to_the_last_weights_and_survive_a_restart(tiny_config, tmp_path):
@@ -124,3 +127,40 @@ def test_weight_averages_are_saved_next_to_the_last_weights_and_survive_a_restar
     run("stopped", deadline=0.0)
     restarted = run("stopped")
     assert same(straight["generator-ema0.9"], restarted["generator-ema0.9"])
+
+
+def test_noise_summary_separates_the_shared_gradient_from_the_batch_noise():
+    from smolncm.generator.grad_noise import noise_summary
+
+    # 64 "batch gradients": one shared direction of length 3 plus independent noise of length 4.
+    rng = np.random.default_rng(0)
+    dim = 20_000
+    mu = np.zeros(dim)
+    mu[0] = 3.0
+    grads = mu + rng.normal(0.0, 4.0 / np.sqrt(dim), size=(64, dim))
+    summary = noise_summary([float((g**2).sum()) for g in grads], float((grads.mean(0) ** 2).sum()))
+    assert summary["batches"] == 64
+    assert summary["signal_norm"] == pytest.approx(3.0, rel=0.1)
+    assert summary["noise_norm"] == pytest.approx(4.0, rel=0.05)
+    assert summary["noise_to_signal"] == pytest.approx(16 / 9, rel=0.2)
+    assert summary["batch_grad_norm"] == pytest.approx(5.0, rel=0.05)
+
+
+def test_gradient_noise_runs_on_a_tiny_generator(tiny_config):
+    from smolncm.generator import GeneratorConfig, NCMGenerator
+    from smolncm.generator.grad_noise import gradient_noise
+
+    torch.manual_seed(0)
+    tokenizer = NCMTokenizer(tiny_config).eval()
+    tokenizer.init_codebooks(padded_answers(tiny_config, batch=16, regions=4, seed=0))
+    model = NCMGenerator(GeneratorConfig.for_tokenizer(tiny_config, **TINY))
+    rng = np.random.default_rng(0)
+    def pairs():
+        return PairBatch(torch.from_numpy(rng.integers(1, 32, (4, 3))), torch.tensor([3, 1, 0, 2]),
+                         torch.from_numpy(rng.integers(1, 32, (4, 16))), regions=2)
+
+    batches = [to_generator_batch(pairs(), "pretrain", tiny_config.max_regions, tiny_config.pad_id, rng) for _ in range(6)]
+    summary = gradient_noise(model, tokenizer, batches)
+    assert summary["batches"] == 6 and summary["batch_grad_norm"] > 0
+    assert 0 < summary["mean_grad_norm"] <= summary["batch_grad_norm"] * 1.001
+    assert all(p.grad is None for p in model.parameters()), "it leaves no gradients behind"

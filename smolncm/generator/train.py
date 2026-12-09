@@ -123,6 +123,7 @@ def train_generator(
               f"compile {train_config.compile}, starting at step {first_step}", flush=True)
 
     metrics: dict = {}
+    grad_norms: list[float] = []  # since the last log line
     seen, start = 0, time.perf_counter()
     for step in range(first_step, train_config.steps + 1):
         rng = seed_step(train_config.seed, run, step)
@@ -149,7 +150,8 @@ def train_generator(
                 (total / train_config.grad_accum).backward()  # mean over micro-batches
             losses.append(loss)
             seen += (batch.answer.numel() + int(batch.prompt_len.sum())) * run.world
-        torch.nn.utils.clip_grad_norm_(model.parameters(), train_config.grad_clip)
+        # The norm before clipping: how large the step wanted to be, and how often the clip decided it.
+        grad_norms.append(float(torch.nn.utils.clip_grad_norm_(model.parameters(), train_config.grad_clip)))
         optimizer.step()
         optimizer.zero_grad(set_to_none=True)
         with torch.no_grad():
@@ -166,8 +168,11 @@ def train_generator(
                 "levels": [_mean(parts) for parts in zip(*(loss.levels for loss in losses))],
                 "level0": _mean([loss.level0 for loss in losses]),
                 "lr": optimizer.param_groups[0]["lr"],
+                "grad_norm": round(sum(grad_norms) / len(grad_norms), 4),
+                "clipped": round(sum(norm > train_config.grad_clip for norm in grad_norms) / len(grad_norms), 3),
                 "tokens_per_s": int(seen / (time.perf_counter() - start)),
             })
+            grad_norms = []
         if run.main and (step % train_config.checkpoint_every == 0 or last):
             save_atomic({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "step": step,
                          "config": asdict(config), "train_config": asdict(train_config), "ema": averages}, resume_path)
