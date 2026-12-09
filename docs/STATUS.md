@@ -36,9 +36,196 @@ Hard rules:
 | 3 | Pretraining loss curves, gradient norms and learning-rate schedules for 600M, 1B, 2B (4,096-token batches); a 100M-token probe at 4,096 against 131,072 effective batch. | $5 to $10 | The loss and gradient-norm comparison, and whether pretraining was under-converged. |
 | 4 | After gates 1 to 3: second SFT seed for the distilled 1B NCM ($14, 1B greedy teacher). Main table prints plain and distilled NCM with total parameters (263.7M with the tokenizer against the AR's 135M) and FLOPs per token (4.4x against 1.0x). | $14 | |
 
-Phase 1 is in progress (2026-12-08); its results are recorded below as they land.
+Phase 1 is finished (23:12 Central 2026-12-08) and waits at gate 1 for the owner's sign-off.
+Nothing from phase 2, 3 or 4 has been started.
 
 ## Phase 1 results (2026-12-08)
+
+### Speed, rebuilt (`speed-p1`, `speed-p1x`, `speed-p1r`; last finished 23:12 Central 2026-12-08, all exit 0, about $14.55 together)
+
+Gate 1's answer first. Against the corrected 135M AR, timed at fixed answer lengths (random
+weights, bf16, both compiled, one L40S, 60-token prompt):
+
+- Answers of 32, 64 and 128 tokens: the NCM is ahead up to batch 64 (1.5x to 2.0x there), level
+  at batch 128 (0.97x, 0.97x, 0.99x, inside the run-to-run spread) and slower from batch 256 on
+  (0.50x, 0.50x, 0.67x at batch 256; 0.35x, 0.43x, 0.68x at batch 512). Batches between 64 and
+  128 were not timed, so the crossing sits in that gap, at about batch 125 by the arithmetic
+  below.
+- Answers of 256 and 512 tokens: the NCM is not slower at any batch tested, up to 512 (1.06x to
+  1.13x at 256 tokens from batch 128 on; 1.84x to 2.00x at 512 tokens from batch 64 on). This
+  part leans on how the AR was run (see "what the long-answer lead rests on").
+- On the 1,500 real validation questions, each model stopping where it chooses, the NCM is
+  ahead at every batch tested: 5.4x at batch 1, 9.1x at batch 8, 4.0x at batch 32, 3.6x at
+  batch 64. Batches above 64 were not timed on real questions.
+
+NCM speedup over the 135M AR (above 1 the NCM is faster):
+
+| batch | 32 tokens | 64 | 128 | 256 | 512 |
+|---|---|---|---|---|---|
+| 1 | 1.49x | 2.97x | 5.88x | 12.02x | 24.27x |
+| 8 | 1.71x | 3.24x | 6.40x | 11.28x | 14.91x |
+| 32 | 1.66x | 2.83x | 3.72x | 3.80x | 3.84x |
+| 64 | 1.47x | 1.88x | 1.97x | 1.96x | 1.99x |
+| 128 | 0.97x | 0.97x | 0.99x | 1.13x | 2.00x |
+| 256 | 0.50x | 0.50x | 0.67x | 1.12x | 1.95x |
+| 512 | 0.35x | 0.43x | 0.68x | 1.06x | 1.84x |
+
+NCM speedup over the parameter-matched 264M AR (random weights, same shape family):
+
+| batch | 32 tokens | 64 | 128 | 256 | 512 |
+|---|---|---|---|---|---|
+| 1 | 1.93x | 3.51x | 7.01x | 14.33x | 30.15x |
+| 8 | 1.92x | 3.68x | 7.31x | 12.98x | 17.01x |
+| 32 | 1.91x | 3.28x | 4.32x | 4.41x | 4.46x |
+| 64 | 1.73x | 2.18x | 2.29x | 2.27x | 3.31x |
+| 128 | 1.14x | 1.13x | 1.23x | 1.86x | 3.37x |
+| 256 | 0.66x | 0.79x | 1.09x | 1.85x | 3.09x |
+| 512 | 0.60x | 0.76x | 1.08x | 1.69x | 2.92x |
+
+Why the table has this shape. The AR takes about 10 ms per token step whatever the batch, until
+the batch times the cache length gets large; the NCM takes a fixed 0.19 s per batch while the
+batch is small and then levels off near 12,500 answer tokens a second. So for short answers the
+AR's throughput is about 100 tokens a second times the batch, which passes the NCM's ceiling
+near batch 125. For long answers the AR's own step slows first (20.6 ms at batch 128, 78 ms at
+batch 512, both at 512 tokens), and the NCM keeps about a 2x lead.
+
+| batch | AR ms per step at 32 tokens | at 512 tokens | NCM seconds per batch at 32 tokens | at 512 tokens |
+|---|---|---|---|---|
+| 1 | 8.5 | 9.0 | 0.18 | 0.19 |
+| 8 | 10.1 | 9.9 | 0.19 | 0.34 |
+| 32 | 10.0 | 9.7 | 0.19 | 1.29 |
+| 64 | 10.0 | 10.2 | 0.22 | 2.62 |
+| 128 | 10.3 | 20.6 | 0.34 | 5.29 |
+| 256 | 10.7 | 40.8 | 0.69 | 10.73 |
+| 512 | 16.0 | 78.2 | 1.47 | 21.79 |
+
+What the long-answer lead rests on. The AR's slow steps at large batch and long answers are not
+model compute: by FLOPs the NCM does 4.4x the AR's work per token, so an AR limited only by
+compute would beat the NCM everywhere once both are saturated. The AR here runs in the
+transformers generate loop with a static cache and a compiled forward; its 10 ms floor is loop
+overhead, and the slowdown with batch times cache length is not diagnosed. A leaner AR loop
+could move the cells at batch 128 and above with 256 and 512 tokens against the NCM. The cells
+at batch 1 to 64 are the ones to quote; they hold for any AR that pays one forward per token.
+
+The full table (ms per answer is batch seconds over batch size; tok/s is answer tokens over
+batch seconds; batch 512 comes from `speed-p1x`, the rest from `speed-p1r`):
+
+| batch | answer tokens | AR 135M ms/answer | AR 264M ms/answer | NCM ms/answer | AR 135M tok/s | AR 264M tok/s | NCM tok/s | NCM against 135M | against 264M |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 32 | 271.7 | 350.9 | 182.2 | 118 | 91 | 176 | 1.49x | 1.93x |
+| 1 | 64 | 571.7 | 675.9 | 192.5 | 112 | 95 | 332 | 2.97x | 3.51x |
+| 1 | 128 | 1,145.0 | 1,365.6 | 194.9 | 112 | 94 | 657 | 5.88x | 7.01x |
+| 1 | 256 | 2,296.9 | 2,736.6 | 191.0 | 111 | 94 | 1,340 | 12.02x | 14.33x |
+| 1 | 512 | 4,597.7 | 5,711.9 | 189.5 | 111 | 90 | 2,702 | 24.27x | 30.15x |
+| 8 | 32 | 40.2 | 45.1 | 23.5 | 795 | 710 | 1,361 | 1.71x | 1.92x |
+| 8 | 64 | 80.3 | 91.1 | 24.8 | 797 | 703 | 2,585 | 3.24x | 3.68x |
+| 8 | 128 | 158.7 | 181.3 | 24.8 | 806 | 706 | 5,159 | 6.40x | 7.31x |
+| 8 | 256 | 314.3 | 361.4 | 27.9 | 815 | 708 | 9,192 | 11.28x | 12.98x |
+| 8 | 512 | 631.9 | 721.2 | 42.4 | 810 | 710 | 12,079 | 14.91x | 17.01x |
+| 32 | 32 | 10.0 | 11.5 | 6.0 | 3,200 | 2,784 | 5,326 | 1.66x | 1.91x |
+| 32 | 64 | 19.7 | 22.8 | 7.0 | 3,251 | 2,803 | 9,202 | 2.83x | 3.28x |
+| 32 | 128 | 39.0 | 45.3 | 10.5 | 3,284 | 2,828 | 12,210 | 3.72x | 4.32x |
+| 32 | 256 | 77.7 | 90.3 | 20.5 | 3,293 | 2,836 | 12,502 | 3.80x | 4.41x |
+| 32 | 512 | 154.7 | 179.4 | 40.3 | 3,310 | 2,854 | 12,714 | 3.84x | 4.46x |
+| 64 | 32 | 5.0 | 5.9 | 3.4 | 6,420 | 5,455 | 9,427 | 1.47x | 1.73x |
+| 64 | 64 | 10.0 | 11.5 | 5.3 | 6,429 | 5,549 | 12,075 | 1.88x | 2.18x |
+| 64 | 128 | 19.5 | 22.7 | 9.9 | 6,560 | 5,630 | 12,909 | 1.97x | 2.29x |
+| 64 | 256 | 38.9 | 45.1 | 19.9 | 6,578 | 5,679 | 12,864 | 1.96x | 2.27x |
+| 64 | 512 | 81.3 | 135.2 | 40.9 | 6,295 | 3,788 | 12,525 | 1.99x | 3.31x |
+| 128 | 32 | 2.6 | 3.0 | 2.7 | 12,447 | 10,590 | 12,074 | 0.97x | 1.14x |
+| 128 | 64 | 5.0 | 5.8 | 5.1 | 12,791 | 11,052 | 12,465 | 0.97x | 1.13x |
+| 128 | 128 | 9.9 | 12.3 | 10.0 | 12,904 | 10,446 | 12,811 | 0.99x | 1.23x |
+| 128 | 256 | 22.8 | 37.4 | 20.1 | 11,239 | 6,846 | 12,750 | 1.13x | 1.86x |
+| 128 | 512 | 82.5 | 139.3 | 41.3 | 6,205 | 3,676 | 12,393 | 2.00x | 3.37x |
+| 256 | 32 | 1.3 | 1.8 | 2.7 | 23,920 | 17,897 | 11,874 | 0.50x | 0.66x |
+| 256 | 64 | 2.6 | 4.2 | 5.2 | 24,591 | 15,418 | 12,246 | 0.50x | 0.79x |
+| 256 | 128 | 6.9 | 11.2 | 10.3 | 18,452 | 11,392 | 12,404 | 0.67x | 1.09x |
+| 256 | 256 | 23.2 | 38.5 | 20.8 | 11,026 | 6,646 | 12,325 | 1.12x | 1.85x |
+| 256 | 512 | 81.7 | 129.5 | 41.9 | 6,268 | 3,954 | 12,219 | 1.95x | 3.09x |
+| 512 | 32 | 1.0 | 1.7 | 2.9 | 31,952 | 18,712 | 11,140 | 0.35x | 0.60x |
+| 512 | 64 | 2.4 | 4.2 | 5.5 | 26,777 | 15,278 | 11,638 | 0.43x | 0.76x |
+| 512 | 128 | 7.3 | 11.6 | 10.7 | 17,582 | 11,019 | 11,944 | 0.68x | 1.08x |
+| 512 | 256 | 22.7 | 36.0 | 21.3 | 11,283 | 7,106 | 12,006 | 1.06x | 1.69x |
+| 512 | 512 | 78.2 | 124.5 | 42.6 | 6,549 | 4,113 | 12,029 | 1.84x | 2.92x |
+
+The real validation questions (1,500 questions, 12 levels, level 0 at the 70th percentile, the
+AR greedy with a 512-token limit, whole batches only, an answer waits for its batch; batch 1
+from `speed-p1`, batches 8 to 64 from `speed-p1r` with the questions shuffled; NCM uncompiled,
+AR compiled with prompts padded to multiples of 128; trained weights):
+
+| model | batch | answers | ms per answer | answer tok/s | mean answer tokens | ROUGE-L | hits the limit | NCM speedup (plain / distilled) |
+|---|---|---|---|---|---|---|---|---|
+| plain NCM | 1 | 1,500 | 415.7 | 594 | 247 | 0.243 | 0% | |
+| distilled NCM | 1 | 1,500 | 412.0 | 543 | 224 | 0.256 | 0% | |
+| 1B AR (135M) | 1 | 1,500 | 2,225.7 | 103 | 230 | 0.298 | 7.1% | 5.35x / 5.40x |
+| plain NCM | 8 | 1,496 | 57.2 | 4,324 | 247 | 0.243 | 0% | |
+| distilled NCM | 8 | 1,496 | 56.2 | 3,981 | 224 | 0.257 | 0% | |
+| 1B AR (135M) | 8 | 1,496 | 521.0 | 437 | 228 | 0.299 | 6.8% | 9.11x / 9.27x |
+| plain NCM | 32 | 1,472 | 43.2 | 5,733 | 248 | 0.242 | 0% | |
+| distilled NCM | 32 | 1,472 | 41.4 | 5,413 | 224 | 0.256 | 0% | |
+| 1B AR (135M) | 32 | 1,472 | 170.8 | 1,349 | 230 | 0.298 | 7.3% | 3.95x / 4.13x |
+| plain NCM | 64 | 1,472 | 47.0 | 5,279 | 248 | 0.242 | 0% | |
+| distilled NCM | 64 | 1,472 | 44.8 | 5,001 | 224 | 0.256 | 0% | |
+| 1B AR (135M) | 64 | 1,472 | 169.9 | 1,350 | 229 | 0.298 | 7.2% | 3.62x / 3.80x |
+
+In words: a single question takes the NCM 0.42 s and the AR 2.2 s. In batches the NCM settles
+at 41 to 47 ms per answer and the AR at 170 ms. The distilled NCM costs the same as the plain
+one, as it should (same network, same passes). The AR gains nothing from batch 32 to 64 because
+about 7% of its answers run to the 512-token limit, so nearly every batch of 32 or more runs
+all 512 steps while the average answer is 229 tokens.
+
+The 264M AR on real questions is an estimate, not a trained model: random weights replaying the
+trained AR's step counts on the first 320 questions of the order, against the 135M AR timed on
+the same 320.
+
+| batch | 264M ms per answer | 135M on the same 320 | 264M / 135M | plain NCM over the 264M (full-set speedup times this ratio, my estimate) |
+|---|---|---|---|---|
+| 1 (sorted order, short answers, mean 93 tokens) | 1,165.7 | 991.1 | 1.18x | 6.3x |
+| 8 | 638.6 | 536.5 | 1.19x | 10.8x |
+| 32 | 219.6 | 167.7 | 1.31x | 5.2x |
+| 64 | 245.8 | 154.5 | 1.59x | 5.8x |
+
+Uncompiled, for reference (`speed-p1`, fixed lengths, the AR with the default growing cache):
+the NCM is 2.3x faster at 32 tokens at every batch from 1 to 64, 37.9x at batch 1 with 512
+tokens and 4.6x at batch 64 with 512 tokens. Eager, the AR takes 27 ms per step and the NCM
+0.37 s per small batch. Batches above 64 were not timed uncompiled.
+
+Two flaws of mine in the first runs, and what they cost. (1) `generate()` with a static cache
+sizes each new cache for the longest call the model has made, and every step reads all of it.
+The extension to large batches (`speed-p1x`) timed short cells after long ones, so the AR's
+short cells carried a 572-slot cache and came out 2x slow at batch 128 and up to 3.9x slow at
+batch 256. That produced my statement to the owner
+that the NCM was never slower up to batch 256, which was wrong: it is slower at batch 256 for
+answers of 128 tokens or less. (2) On real questions the sample is stored sorted by reference
+length, so batches held answers of one length, and one 937-token question made every AR batch
+carry a 1,536-slot cache. That produced "5.3x and 5.7x at batch 32 and 64", which is 4.0x and
+3.6x once the cache is sized per batch and the questions are shuffled (batch 8 was 8.7x and is
+9.1x; batch 1 was unaffected). Fixed in 98444f6: the cache is forgotten before each cell and
+each batch, and `--shuffle` randomises the question order. Cells kept from the first runs are
+the ones the flaws could not touch: batch 1 on real questions, and batch 512 run alone with
+lengths ascending. The rerun matches the first grid within 4% at batches 1 to 64 (same instance
+size; the oversized cache costs nothing while the step sits at its 10 ms floor) and within 11%
+of batch 64 on the smaller instance, where the AR's short cells were a little faster (0.29 s
+against 0.32 s at 32 tokens, which would make that cell 1.30x in place of 1.47x).
+
+Disclosures:
+
+- Real questions: the NCM is uncompiled and the AR compiled, which favours the AR; in the grid,
+  compiling makes the NCM about 2x faster at small batch. Not rerun compiled (about $3).
+- Whole static batches: an answer waits for the longest answer in its batch. A server that
+  refills finished slots would spare the AR most of its 512-step batches (mean answer 229
+  tokens), which by my arithmetic would cut the NCM's real-question lead at batch 64 from 3.6x
+  to roughly 1.6x. Not measured.
+- The batch-1 AR row had 1 recompile inside its timed region (1 of 1,500 questions).
+- One GPU type (L40S), one seed of timing order, 3 repeats per grid cell after 2 warmups.
+- The directive asked for batches 1 to 64. Batches 128, 256 and 512 and the rerun were my
+  additions: without them the answer to "where does the NCM become slower" was "not in range".
+
+Costs: `speed-p1` about $7.60 (g6e.2xlarge, 3.4 h), `speed-p1x` about $2.75 (g6e.xlarge, 1.5 h),
+`speed-p1r` about $4.20 (g6e.2xlarge, 1.9 h). Phase 1 in all: about $18.25 against a budget of
+$8 to $13 ($2.40 `p1-evals`, $1.30 `soft-dec`, $14.55 speed). The overrun is the speed work:
+about $7 of it is the extension to batch 512 and the rerun after my two flaws. No single job
+passed $20.
 
 ### Eye test (standing rule 1), read before any phase 2 proposal
 
@@ -345,7 +532,9 @@ with the AR's start token hidden; see the section above. Both models are nearly 
 pretraining text: the AR gains about 0.005 per step from 600M to 2B, NCM 0.004 in all, and the
 10B AR is level with the 1B AR. SFT seeds differ by at most 0.002 for either model. NCM answers
 17-22x faster at batch 1 on long answers and 1.5-2.2x at batch 64 (timed at a fixed answer
-length, not affected by the bug). Its main open fault is where answers end: neither a wider nor
+length, not affected by the bug). The 2026-12-08 rebuild under "Phase 1 results" replaces these
+speed figures: it adds short answers, large batches and real questions, and finds the NCM slower
+from batch 256 on for answers of 128 tokens or less. Its main open fault is where answers end: neither a wider nor
 a fitted training mix fixes it, an end detector reading the finished canvas loses, and a second
 trim at level 4 gains only +0.001 (the owner has settled length as a disclosed fault). Where the
 gap arises (`gap-diag`): NCM's text is about five times less predictable to an outside model than
@@ -448,6 +637,8 @@ old AR answers with old AR answers; the loop guards have not been redone, the sa
 
 Speed (random weights, bf16, both compiled, L40S; `speed-levels`): NCM over AR at batch 1 is
 17.7x (15 levels) and 21.5x (12 levels) on 512-token answers; at batch 64 it is 1.5x and 2.2x.
+Rebuilt on 2026-12-08 with short answers, larger batches and real questions: see "Speed,
+rebuilt" under "Phase 1 results".
 Compute per answer token: NCM 6.9x the AR's FLOPs at 15 levels, 4.4x at 12. Tokenizer ceiling:
 the 15-level tokenizer rebuilds 99.93% of answer tokens (ROUGE-L 0.998 against the original);
 decoded from 12 levels, 99.45% (0.990).
