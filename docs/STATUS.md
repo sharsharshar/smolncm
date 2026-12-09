@@ -40,9 +40,10 @@ Phase 1 finished at 23:12 Central 2026-12-08 and the owner signed off gate 1 tha
 23:20 Central). Owner decisions with the sign-off: phase 2 is to be proposed both as written (even / odd stride) and
 with the confidence-unmasking variant; no compiled-NCM rerun on real questions unless it helps a
 later step (it does not: no gate reads it); level 0 stays at the 70th percentile (the owner asked
-why it would move; it was only my question). Phase 2 is running (see "Phase 2, running" below); nothing from phase 3 or 4 has been launched.
+why it would move; it was only my question). Phase 2 finished at 10:32 Central 2026-12-09 and misses gate 2 (below); paused for the owner's
+paper-framing decision. Nothing from phase 3 or 4 has been launched.
 
-### Phase 2, running: the owner chose plan C (about 23:35 Central 2026-12-08)
+### Phase 2 as launched: the owner chose plan C (about 23:35 Central 2026-12-08)
 
 Plan C: step 0, then the as-written run; a confidence training run only if either shows a pulse
 (doubled words at 4.0% or lower). The owner also allowed the SFT job to run on demand at about
@@ -61,6 +62,61 @@ from a one-step checkpoint and generation every other and by confidence, full an
   `gen-2step-mf` ran it (128 micro-batches of 1,024), then the 1,500 questions at 12 levels and
   perplexity. The judge and BERTScore follow in a separate A10G job (about $1.50). If Spot
   reclaims the instance, relaunch with the same command: it resumes from `last.pt`.
+
+### Phase 2 as written: gate 2 is missed (`gen-2step-span`, finished 09:48 Central 2026-12-09, exit 0, about $16.40; judge `p2-span-judge`, 10:32 Central, exit 0, about $0.70)
+
+The 1B-pretrained NCM fine-tuned with two passes at levels 8 to 12 counted from 1 (16, 24, 32,
+32, 32 positions), the second pass trained on the fixed even / odd split, standard recipe, all
+1,525 steps finished, one seed. One Spot L40S for 10.0 hours at $1.63 an hour; the judge on one
+A10G for 0.7 hours. 1,500 questions at 12 levels, level 0 at the 70th percentile.
+
+| 1B NCM, 12 levels | ROUGE-L [95%] | doubled words (bar: under 2.5%) | GPT-2 large perplexity (bar: under 25) | wins / splits / loses against the AR (bar: wins above plain's) | preferred against the AR [95%] | BERTScore | repeated pairs | length / reference | passes | seconds per answer (L40S, one at a time) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| plain, one pass per level (`gen-sft-big`) | 0.242 [0.236, 0.249] | 5.9% | 46.5 | 4.5% / 28.1% / 67.5% | 0.19 [0.18, 0.21] | 0.10 | 19.7% | 1.06x | 13.1 | 0.42 (`speed-p1`) |
+| two-step as written (`gen-2step-span`) | 0.236 [0.230, 0.242] | 4.6% | 40.8 | 4.8% / 26.0% / 69.2% | 0.19 [0.17, 0.20] | 0.09 | 21.6% | 1.14x | 18.3 | 0.45 |
+| old two-step, random halves, 32-position levels (`gen-2step-mf`), every other | 0.234 [0.228, 0.240] | 5.1% | 41.9 | 3.8% / 27.5% / 68.7% | 0.18 [0.17, 0.20] | 0.09 | | 1.16x | 16.3 | |
+
+Paired: as written minus plain, ROUGE-L -0.007 [-0.010, -0.004]; as written minus the old
+two-step, +0.002 [+0.000, +0.004]. As written against plain, judged directly: preferred 0.49
+[0.48, 0.51]; wins both orders 18.1%, splits 61.9%, loses both 20.0%. Regions too few / exact /
+too many: 22 / 18 / 60% against plain's 26 / 23 / 51%.
+
+Final training evaluation, first pass / second pass accuracy at the two-pass levels (plain's
+one pass in brackets): level 8 73.8 / 77.1% (72.4), level 9 69.8 / 73.5% (68.3), level 10
+88.3 / 88.6% (87.8), level 11 71.7 / 73.0% (71.8), level 12 63.4 / 64.2% (63.2). Level 1:
+21.1% against plain's 24.6%; BLANK accuracy 74% against 89% (19 examples).
+
+Gate 2: doubled words 4.6% against a bar of 2.5%, missed. Perplexity 40.8 against a bar of 25,
+missed. Outright wins over the AR 4.8% against plain's 4.5%: over the bar on paper, but the
+difference is 5 questions of 1,500 and the judge rates the two models level head to head
+(0.49), so it is not a pass I would stand behind. The gate needs all three; it is missed. The
+pulse test set before the run (doubled words at 4.0% or lower) is also missed, at 4.6%.
+
+In words: seeing half of its neighbours' picks makes a position a little more accurate at the
+16- and 24-position levels (3 to 4 points) and barely at all at the 32-position levels, and the
+text shows it: about one doubled word in five goes away (5.9% to 4.6%), the answers stay about
+as unpredictable (40.8 against 46.5, where the AR is near 6 and the distilled NCM 26), and the
+judge cannot tell the model from the plain one. It costs 5 more passes and 0.007 ROUGE-L.
+
+Diagnosis for standing rule 2 (bug, variance or dead end):
+
+- Not a bug that I can find: the second-pass blocks train and gain accuracy, training and
+  generation build the half-chosen canvas with the same function (tested), and the pass count
+  is 13 plus 5.
+- Not variance: the drop in doubled words is 20 questions' worth of words on 1,500 answers and
+  matches the direction of both earlier two-step runs; SFT seeds differ by 0.002 ROUGE-L.
+- A dead end for this gate. Once the coarser canvas is known, a neighbour's code says little
+  about a position's own, and `gap-diag` had doubled words at 3.1% even with the true codes for
+  levels 1 to 6: most doubling is set before level 8, where two passes do not reach.
+- One confound, my reading and not tested: the fine-tune hurt level 1 (21.1% against 24.6%,
+  BLANK 74% against 89%, as in `gen-2step-mf`), and answers run longer. Every block counts
+  equally in the loss, so five extra blocks cut level 1's share from 1/15 to 1/20. That would
+  explain the ROUGE-L and length cost; it does not touch the two bars that were missed by far.
+
+Budget box: the two-step direction has now had its two runs in this phase (step 0 and this
+one, about $18 with the judge, inside the directive's $15 to $20) plus $23 before the rules
+existed. Paused; no confidence training run, nothing from phase 3 or 4 launched. Waiting for
+the owner: the paper-framing decision the directive asks for when gate 2 fails.
 
 ### Phase 2, step 0: confidence unmasking on the existing model (`p2-conf0`, finished 00:43 Central 2026-12-09, exit 0, about $1)
 
