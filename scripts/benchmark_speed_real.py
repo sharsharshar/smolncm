@@ -6,8 +6,9 @@
 
 benchmark_speed.py times fixed answer lengths with random weights. This is the other half: trained
 models on the benchmark's own questions, each stopping where it chooses (level 0, BLANK and MORE
-for NCM, im_end for the AR). Questions go in dataset order in whole batches; a batch returns when
-its longest answer is done, so an answer waits for its batch. Reported per model and batch size:
+for NCM, im_end for the AR). Questions go in whole batches, in dataset order (sorted by reference
+length) or with --shuffle in random order, which is the one to report; a batch returns when its
+longest answer is done, so an answer waits for its batch. Reported per model and batch size:
 seconds per batch, milliseconds per answer (time / answers), answers and answer tokens per second,
 and ROUGE-L as a check that batching did not change the answers.
 
@@ -52,10 +53,17 @@ def _sync(device: str) -> None:
         torch.cuda.synchronize()
 
 
-def whole_batches(n: int, batch: int) -> list[range]:
-    """Question indices in dataset order, whole batches only: a short last batch would be one more
+def whole_batches(order: list[int], batch: int) -> list[list[int]]:
+    """Question indices in the given order, whole batches only: a short last batch would be one more
     shape to compile and would not be the batch size it is reported under."""
-    return [range(start, start + batch) for start in range(0, n - batch + 1, batch)]
+    return [order[start : start + batch] for start in range(0, len(order) - batch + 1, batch)]
+
+
+def question_order(n: int, shuffle: bool, seed: int) -> list[int]:
+    """The validation sample is sorted by reference length (the data is stored by region count), so
+    batches in that order hold answers of one length, which no server could arrange. Shuffled, a
+    batch holds the mix of lengths that real traffic would."""
+    return np.random.default_rng(seed).permutation(n).tolist() if shuffle else list(range(n))
 
 
 def summarize(rows: list[dict]) -> dict:
@@ -94,6 +102,8 @@ def main() -> None:
     parser.add_argument("--data", type=Path, default=Path("data/generator/sft/val"))
     parser.add_argument("--n", type=int, default=1500)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--shuffle", action="store_true",
+                        help="batch the questions in random order (seed --seed) instead of sorted by reference length")
     parser.add_argument("--levels", type=int, default=None, help="NCM: stop after this many levels")
     parser.add_argument("--percentile", type=float, default=0.7)
     parser.add_argument("--batches", type=int, nargs="+", default=[1, 8, 32, 64])
@@ -145,7 +155,7 @@ def main() -> None:
             questions = sample_questions(PairDataset(args.data), args.n, model.config.pad_id, args.seed)
         settings = GenerationSettings(percentile=args.percentile, levels=args.levels)
         for batch in args.batches:
-            chunks = whole_batches(len(questions), batch)
+            chunks = whole_batches(question_order(len(questions), args.shuffle, args.seed), batch)
             with autocast:
                 for chunk in chunks[: args.warmup]:
                     generate_batch(model, tokenizer, [questions[q][0] for q in chunk], settings, list(chunk))
@@ -184,6 +194,10 @@ def main() -> None:
     def run(model, kwargs, chunk, steps: int | None = None):
         """One batch: answers that stop at im_end, or (steps given) exactly that many decode steps."""
         prompts = [questions[q][0] for q in chunk]
+        # generate() sizes a static cache for the widest call the model has made, and every token
+        # reads all of it; one 937-token question made every batch carry a 1,536-slot cache.
+        # Forgetting the earlier calls sizes the cache for this batch's own prompts.
+        model._previous_max_cache_length = -1
         with autocast:
             if steps is None:
                 return ar_answers_batch(model, prompts, args.max_new_tokens, device, args.pad_to, **kwargs)
@@ -210,7 +224,7 @@ def main() -> None:
         name, path = spec.split("=", 1)
         model, kwargs = prepare(LlamaForCausalLM.from_pretrained(path).to(device).eval())
         for batch in args.batches:
-            chunks = whole_batches(len(questions), batch)
+            chunks = whole_batches(question_order(len(questions), args.shuffle, args.seed), batch)
             warm(model, kwargs, chunks)
             rows, answers, before = [], [], graphs()
             for chunk in chunks:
@@ -231,8 +245,8 @@ def main() -> None:
         torch.manual_seed(0)
         model, kwargs = prepare(build_ar(ar_config(**MATCHED_264M)).to(device).eval())
         for batch in args.batches:
-            source = [r for r in steps_taken[(args.matched_ar, batch)] if r["first"] + batch <= args.matched_n]
-            chunks = [range(r["first"], r["first"] + batch) for r in source]
+            chunks = whole_batches(question_order(len(questions), args.shuffle, args.seed), batch)[: args.matched_n // batch]
+            source = steps_taken[(args.matched_ar, batch)][: len(chunks)]
             warm(model, kwargs, chunks, [r["passes"] for r in source])
             rows, before = [], graphs()
             for chunk, taken in zip(chunks, source):

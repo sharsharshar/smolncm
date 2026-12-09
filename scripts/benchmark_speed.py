@@ -123,6 +123,10 @@ def main() -> None:
             prompt = torch.randint(1, 49_152, (batch, args.prompt), generator=generator).to(device)
             for regions in args.regions:
                 tokens = regions * 32
+                # generate() sizes a static cache for the longest call the model has made, and every
+                # token reads all of it: a short cell timed after a long one was up to 3x slow at
+                # batch 512. Forgetting the earlier calls gives each cell a cache of its own size.
+                ar._previous_max_cache_length = -1
                 with autocast:
                     seconds = _timed(lambda: ar_answers(ar, prompt, tokens, **ar_kwargs), device, args.repeats, args.warmup)
                 rows.append({"model": name, "batch": batch, "tokens": tokens, "passes": tokens, "seconds": seconds})
