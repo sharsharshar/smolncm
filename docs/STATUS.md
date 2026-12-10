@@ -45,9 +45,10 @@ Central 2026-12-09: two-step closes as a negative ablation and phase 3 starts ("
 owner also wrote that distillation looks like a dead end and non-distillation methods are next;
 I pointed out that the dead end was two-step and that distillation is the one method that helped
 (0.242 to 0.257, perplexity 46.5 to 26.2). Phase 4 (the distilled second seed) stays in the plan
-until the owner says otherwise. Phase 3 is running; nothing from phase 4 has been launched.
+until the owner says otherwise. Phase 3 finished at 20:28 Central 2026-12-09 and gate 3 is
+delivered (below); it waits for the owner's sign-off. Nothing from phase 4 has been launched.
 
-### Phase 3, running (`p3-probe2`, launched 12:59 Central 2026-12-09)
+### Phase 3: gate 3 delivered (`p3-probe2`, 12:59 to 20:28 Central 2026-12-09), waiting for sign-off
 
 Hypothesis (standing rule 2): this targets under-converged pretraining from noisy 4,096-token
 steps (the suspected reason more text stops helping the NCM); we will know it has a pulse if
@@ -74,8 +75,27 @@ checkpoint at 2,048 tokens as a check on the method (noise should double). (2) T
 step: 4,096 (24,414 steps) against 131,072 (763 steps of 32 micro-batches of 4,096); same peak
 lr 6e-4, cosine to 6e-5, warmup over the same 4.1M tokens (1,000 and 31 steps). My choices, not
 the owner's: the NCM and not the AR, the same lr for both arms, and no arm with a scaled lr.
-Each arm takes about 3.6 hours, not the 2.3 I estimated, so the job will cost about $12 and not
-$5 to $8; that is over the phase's $5 to $10 budget and under the $20 ask line.
+Each arm took about 3.6 hours, not the 2.3 I estimated: the instance ran 7.5 hours at $1.65
+(Spot), about $12.35, and with the failed launch phase 3 cost about $12.60. That is over the
+phase's $5 to $10 budget and under the $20 ask line. Exit 0, instance ended itself.
+
+#### Gate 3 answer
+
+- Under-converged: yes in the plain sense, no in the sense the hypothesis meant. No run
+  flattened, and what a run's loss is at a given token count is set by where its lr stands
+  (the 4,096 probe, annealed over 100M tokens, ends at 3.72 where the full runs, still at peak
+  lr after 98M tokens, stand at 3.97 to 4.00).
+- The 4,096-token batch is not shown to be the cause. A 32 times larger batch at the same lr
+  is clearly worse at equal tokens (4.29 against 3.72 held out after 100M), so on a fixed token
+  budget the small batch was the better choice at this stage of training.
+- What the probe cannot say: whether a larger batch helps late in a long run, where the
+  gradient is 99% batch noise and the clip sets the step. It tested the first 100M tokens only,
+  and with no arm that scaled the lr with the batch (the large arm never came near the clip, so
+  it had room for a larger lr).
+- The NCM's flat 1B to 2B result does not look like a noise problem: the levels that stop
+  improving (1 to 4) sit at the same loss in every full run, and the large-batch probe reaches
+  the level 1 and 2 values after only 100M tokens. That reads as a floor on what those levels
+  can predict, which is a design question and the owner's call.
 
 #### Gradient signal and noise at the end of the three full runs (done)
 
@@ -92,14 +112,91 @@ held-out batches of 4,096 tokens, at each run's final pretraining checkpoint:
 - In words: at the end of each run less than 1% of a step's gradient (by squared size) is
   direction the batches share; the rest is noise particular to that batch. The batch would have
   to be about 110 to 160 times larger (450k to 650k tokens) for the two to be equal.
-- The batch gradient norm is 2.3 to 3.6 against a clip of 1.0, so at the end the clip cuts
-  every step to a third or less; the step size there is set by the clip and the lr, not by the
-  gradient.
+- The batch gradient norm averages 2.3 to 3.6 against a clip of 1.0, so at the end the clip
+  cuts most steps, on average to a third or so (the share of clipped steps was not logged in
+  those runs); the step size there is set by the clip and the lr, not by the gradient.
 - Method check: halving the batch should double the ratio; it rose 1.66 times (118 to 196)
   and the signal norm stayed put (0.287 to 0.289), so the split measures what it claims, with a
   noise estimate that is not perfectly independent across batches.
 - Caveat: any run annealed to a small lr sits in a noisy region at its end, so a high ratio
   alone does not prove the batch was too small. The two probes below are the test.
+
+#### The two 100M-token probes: 4,096 against 131,072 tokens per optimizer step (done)
+
+Both arms finished all their steps (24,414 and 763) and read the same 100M tokens. Held-out
+loss is the mean over the 15 levels, on a small held-out set (it wobbles by about 0.02; single
+coarse levels have few targets and wobble by about 0.1).
+
+| tokens read | 4,096 per step | 131,072 per step | large minus small |
+|---|---|---|---|
+| 10M | 4.935 | 6.496 | +1.560 |
+| 20M | 4.534 | 5.681 | +1.147 |
+| 40M | 4.166 | 4.878 | +0.712 |
+| 60M | 3.946 | 4.537 | +0.590 |
+| 80M | 3.801 | 4.366 | +0.565 |
+| 100M | 3.715 | 4.289 | +0.574 |
+
+Per level at the end (held-out loss), beside the full runs' final values:
+
+| level | 4,096 probe | 131,072 probe | 600M full | 1B full | 2B full |
+|---|---|---|---|---|---|
+| 1 | 6.46 | 6.27 | 6.40 | 6.25 | 6.27 |
+| 2 | 6.13 | 6.00 | 6.02 | 5.98 | 6.02 |
+| 3 | 5.88 | 5.92 | 5.69 | 5.66 | 5.66 |
+| 4 | 5.50 | 5.67 | 5.21 | 5.15 | 5.18 |
+| 8 | 2.38 | 3.07 | 1.91 | 1.83 | 1.81 |
+| 10 | 1.07 | 1.68 | 0.76 | 0.70 | 0.69 |
+| 12 | 2.11 | 3.16 | 1.47 | 1.38 | 1.36 |
+| 15 | 3.30 | 4.35 | 2.55 | 2.46 | 2.44 |
+
+Training trace (mean over each stretch; the norm is before clipping at 1.0):
+
+| tokens | 4,096: train loss / grad norm / steps clipped | 131,072: train loss / grad norm / steps clipped | lr |
+|---|---|---|---|
+| 0 to 10M | 6.29 / 0.83 / 19% | 6.92 / 0.27 / 0% | warmup, then 6e-4 |
+| 20 to 30M | 5.47 / 0.83 / 19% | 5.96 / 0.61 / 0% | 5.4e-4 |
+| 40 to 50M | 5.25 / 0.85 / 18% | 5.69 / 0.62 / 0% | 3.9e-4 |
+| 60 to 70M | 5.11 / 0.96 / 23% | 5.45 / 0.57 / 0% | 2.2e-4 |
+| 80 to 90M | 5.02 / 1.11 / 33% | 5.44 / 0.56 / 0% | 9e-5 |
+| 90 to 100M | 5.01 / 1.14 / 36% | 5.45 / 0.52 / 0% | 6.5e-5 |
+
+Signal and noise at each probe's final checkpoint (64 held-out batches of 4,096 tokens):
+
+| checkpoint | loss (corrupted input) | batch grad norm (sd) | signal norm | noise norm | noise/signal (squared) | signal share |
+|---|---|---|---|---|---|---|
+| 4,096 probe | 5.006 | 1.380 (0.730) | 0.186 | 1.548 | 69.6 | 1.4% |
+| 131,072 probe | 5.399 | 2.652 (1.436) | 0.644 | 2.941 | 20.8 | 4.6% |
+
+In words:
+- At equal tokens the small batch wins by a wide margin at every point, and the gap stops
+  closing at about 0.57 from 60M on. The small arm reaches the large arm's final loss (4.29)
+  after about 32M tokens, so over the first 100M tokens a 4,096-token step uses text about
+  three times better than a 131,072-token step at the same lr.
+- At equal optimizer steps the large batch is far ahead: after 763 steps the large arm's train
+  loss is 5.45 where the small arm's is about 6.4. One large step is worth about ten small ones
+  (763 large steps match about 7,700 small ones) and costs 32.
+- The small arm's gradient norm rises as its lr falls (0.83 to 1.14) and the clip bites more
+  (19% of steps to 36%, 41% in the last 500 steps). The full runs continue the same trend: norms
+  of 2.3 to 3.6 at their ends. So the clip matters little in the first 100M tokens and a lot
+  late in a long run.
+- The large arm never clips (norm 0.5 to 0.6): its steps were simply too few and too small. A
+  larger lr for it was not tested.
+- Coarse levels go the other way: levels 1 and 2 are lower in the large arm (6.27 and 6.00
+  against 6.46 and 6.13), and equal to the 1B and 2B full runs' final values, after a tenth of
+  the text. The differences are near the wobble of those levels (about 0.1), and accuracy does
+  not follow (level 1: 3.2% small, 2.7% large), so this is a hint, not a result. A coarse level
+  has one target per region where a full level has 32, so its gradient is the noisiest; the
+  hint fits that, and it also fits a floor near 6.25 and 6.0 that neither text nor batch moves.
+- Noise against signal grows through training: 21 in the less trained large arm, 70 at the end
+  of the small arm, 108 to 158 at the ends of the full runs.
+
+Gaps and assumptions: the probes read `pretrain-150m` and are scored on its held-out split,
+the full runs on their own sets' held-out splits, so the per-level comparison across them is
+approximate. One seed per arm. Same lr for both arms and no scaled-lr arm (my choice). The NCM
+only, no AR probe (my choice). The late-training regime (does a larger batch or a longer low-lr
+tail help a 1B checkpoint?) is not tested; a direct test would continue the 1B checkpoint for
+about 50M tokens at 4,096 against 131,072 (about $7), and needs the owner's go-ahead as a new
+direction under rule 2.
 
 ### Phase 3, the part that needed no GPU: loss curves and schedules of the six full runs
 
