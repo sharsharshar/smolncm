@@ -47,7 +47,7 @@ I pointed out that the dead end was two-step and that distillation is the one me
 (0.242 to 0.257, perplexity 46.5 to 26.2). Phase 4 (the distilled second seed) stays in the plan
 until the owner says otherwise. Phase 3 is running; nothing from phase 4 has been launched.
 
-### Phase 3, running (`p3-probe`, launched 12:38 Central 2026-12-09)
+### Phase 3, running (`p3-probe2`, launched 12:59 Central 2026-12-09)
 
 Hypothesis (standing rule 2): this targets under-converged pretraining from noisy 4,096-token
 steps (the suspected reason more text stops helping the NCM); we will know it has a pulse if
@@ -60,15 +60,46 @@ last log line) and the share of steps the clip bit; `scripts/grad_noise.py` spli
 gradient at a saved checkpoint into shared signal and batch noise. Checks: suite 157 passed, 1
 skipped; CPU smoke of both.
 
-`p3-probe`: one Spot L40S (i-0a30a87084538cc57), 7-hour cap, 3 to 5 hours and $5 to $8
-expected. (1) Signal and noise at the final 600M, 1B and 2B NCM pretraining checkpoints, 64
-held-out batches of 4,096 tokens, plus the 1B checkpoint at 2,048 tokens as a check on the
-method (noise should double). (2) Two fresh 100M-token NCM pretraining probes on
-`pretrain-150m`, run side by side, differing only in tokens per optimizer step: 4,096 (24,414
-steps) against 131,072 (763 steps of 32 micro-batches of 4,096); same peak lr 6e-4, cosine to
-6e-5, warmup over the same 4.1M tokens (1,000 and 31 steps). My choices, not the owner's: the
-NCM and not the AR, the same lr for both arms, and no arm with a scaled lr. With 763 steps the
-large-batch arm is expected to end higher at equal tokens; the traces say why.
+The first launch, `p3-probe` (12:38 Central, i-0a30a87084538cc57), failed in about 7 minutes
+(about $0.25), both mistakes mine: `scripts/grad_noise.py` could not import the package on the
+instance (it lacked the path line every other script has, and my smoke hid that by setting
+`PYTHONPATH`; fixed in 26c5e00, and the smoke now runs without it), and two pretraining runs
+side by side do not fit an L40S (about 22 GB each). `p3-probe2` runs the two arms one after the
+other.
+
+`p3-probe2`: one Spot L40S (i-0cd10e1b7df8d449b), 8-hour cap. (1) Signal and noise at the final
+600M, 1B and 2B NCM pretraining checkpoints, 64 held-out batches of 4,096 tokens, plus the 1B
+checkpoint at 2,048 tokens as a check on the method (noise should double). (2) Two fresh
+100M-token NCM pretraining probes on `pretrain-150m`, differing only in tokens per optimizer
+step: 4,096 (24,414 steps) against 131,072 (763 steps of 32 micro-batches of 4,096); same peak
+lr 6e-4, cosine to 6e-5, warmup over the same 4.1M tokens (1,000 and 31 steps). My choices, not
+the owner's: the NCM and not the AR, the same lr for both arms, and no arm with a scaled lr.
+Each arm takes about 3.6 hours, not the 2.3 I estimated, so the job will cost about $12 and not
+$5 to $8; that is over the phase's $5 to $10 budget and under the $20 ask line.
+
+#### Gradient signal and noise at the end of the three full runs (done)
+
+One batch's gradient is a shared part (what every batch agrees on) plus batch noise. Over 64
+held-out batches of 4,096 tokens, at each run's final pretraining checkpoint:
+
+| checkpoint | loss (corrupted input) | batch grad norm (sd) | signal norm | noise norm | noise/signal (squared) | signal share |
+|---|---|---|---|---|---|---|
+| 600M | 4.623 | 2.317 (1.217) | 0.207 | 2.605 | 158.5 | 0.6% |
+| 1B | 4.556 | 2.790 (1.443) | 0.287 | 3.122 | 118.1 | 0.8% |
+| 2B | 4.552 | 3.621 (1.940) | 0.392 | 4.082 | 108.3 | 0.9% |
+| 1B at 2,048 tokens | 4.597 | 3.651 (1.774) | 0.289 | 4.043 | 196.2 | 0.5% |
+
+- In words: at the end of each run less than 1% of a step's gradient (by squared size) is
+  direction the batches share; the rest is noise particular to that batch. The batch would have
+  to be about 110 to 160 times larger (450k to 650k tokens) for the two to be equal.
+- The batch gradient norm is 2.3 to 3.6 against a clip of 1.0, so at the end the clip cuts
+  every step to a third or less; the step size there is set by the clip and the lr, not by the
+  gradient.
+- Method check: halving the batch should double the ratio; it rose 1.66 times (118 to 196)
+  and the signal norm stayed put (0.287 to 0.289), so the split measures what it claims, with a
+  noise estimate that is not perfectly independent across batches.
+- Caveat: any run annealed to a small lr sits in a noisy region at its end, so a high ratio
+  alone does not prove the batch was too small. The two probes below are the test.
 
 ### Phase 3, the part that needed no GPU: loss curves and schedules of the six full runs
 
