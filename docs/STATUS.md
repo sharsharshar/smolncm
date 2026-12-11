@@ -228,6 +228,21 @@ the owner:
    pulse the rule asks for. Not recommended.
 3. Drop the word loss and move to option 2 or 3 of the teacher-free list, or back to gate 3.
 
+#### Matched arm (`wl-pulse5`), on the owner's word
+
+Owner, 2026-12-11 about 09:50 Central, on the three choices above: "run shirt arm, if not drop it
+and move to option 2/3 of the teacher free list". Read as: run choice 1; if it shows no pulse,
+drop the word loss and go on to options 2 and 3 of the teacher-free list without asking again.
+
+The arm: the same 120 steps, seed and data order, word loss weighted 10 at levels 5 to 8, code
+loss there at a quarter (`words-w10`). The control's answers from `wl-pulse4` are reused, so one
+model trains. One Spot L40S, cap 3 hours, expected about 1.5 hours and $2.50 to $3.
+
+Written before the result: it has a pulse if doubled words fall at least 0.7 points against the
+control (paired over the 1,500 questions), or aligned accuracy with the true first 4 levels
+rises at least 2 points, with perplexity no worse than the control's 45.5. Anything less and the
+word loss is dropped. ROUGE-L alone does not count.
+
 ### Detour before phase 4: methods without a teacher (desk review, 2026-12-10, no GPU, $0)
 
 What has been tried without an AR teacher, all on the 1B NCM (details in the sections named in
