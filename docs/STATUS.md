@@ -243,6 +243,67 @@ control (paired over the 1,500 questions), or aligned accuracy with the true fir
 rises at least 2 points, with perplexity no worse than the control's 45.5. Anything less and the
 word loss is dropped. ROUGE-L alone does not count.
 
+#### Result of the matched arm (`wl-pulse5`, 09:52 to 11:15 Central 2026-12-11, exit 0, about $2.30): a pulse, narrowly
+
+1,500 validation questions, 12 levels, level 0 at the 70th percentile; control answers are the
+`wl-pulse4` ones. Differences are paired over the same questions with a 95% bootstrap interval.
+
+| | control | `words-w10` (word loss x10, code loss at a quarter) |
+|---|---|---|
+| ROUGE-L [95% CI] | 0.242 [0.235, 0.248] | 0.251 [0.245, 0.257] |
+| ROUGE-L against control | | +0.009 [+0.008, +0.011] |
+| BERTScore [95% CI] | 0.100 [0.089, 0.111] | 0.133 [0.122, 0.143] |
+| GPT-2 large perplexity | 45.5 | 34.5 |
+| doubled words | 6.0% | 5.2% |
+| doubled words against control (points) | | -0.74 [-0.98, -0.51] |
+| repeated word pairs | 20.4% | 19.7% |
+| judge: prefers the word arm (both orders averaged) | | 0.525 [0.513, 0.537] |
+| judge: word arm wins outright / control wins outright / split by order | | 19.1% / 13.1% / 67.8% |
+| true first 4 levels: ROUGE-L, doubled | 0.495, 4.5% | 0.495, 4.2% |
+| true first 6 levels: ROUGE-L, doubled | 0.684, 3.0% | 0.682, 3.1% |
+| seconds per answer | 0.55 (GPU shared by three benchmarks) | 0.34 (GPU to itself) |
+
+Against the bar: doubled words fell 0.74 points where the bar was 0.7, and perplexity improved
+(45.5 to 34.5). That is a pass, but a narrow one: the interval reaches down to 0.51. The second
+criterion cannot be read: with the true first 4 levels only 193 of this arm's answers come back
+at the reference's token count against the control's 470, so the aligned accuracy (52.4%
+against 49.8%) is measured on different answers.
+
+In words: the answers read more fluently (perplexity down a quarter), carry fewer doubled words
+and sit closer to the reference in meaning, and the judge picks this arm outright on 19% of
+questions against 13% for the control. The effect grew with the dose: the quarter-code arm at
+weight 1 moved doubled words 0.23 points and perplexity 4, this arm 0.74 points and 11. Seconds
+per answer are the same model and the same 13 passes; the two numbers differ only because the
+control was timed on a shared GPU.
+
+What the gain is not: with the true first 4 or 6 levels handed over, this arm is no better than
+the control (ROUGE-L -0.000 and -0.002 [-0.004, -0.000]). So the word loss does not make levels
+5 to 8 better at filling a correct plan; it makes them more forgiving of the model's own
+imperfect plan. Its cost in code terms is visible: held-out code accuracy at level 5 fell from
+35.7% to 30.3%, level 8 from 72.9% to 67.0%, and the training word loss still barely moved
+(level 5: 2.75 at step 50, 2.79 at step 100). And fewer answers land on the reference's token
+count under the true plan (193 against 470 at 4 levels, 607 against 704 at 6): the model seems
+to drop or merge tokens more often. I have not looked into why.
+
+Eye test (rule 1), 10 fresh random questions, control next to `words-w10`: on 4 of the 10 the
+word arm reads visibly cleaner (the vaccination answer loses "vaccinations vaccinations ...
+infectious diseases infectious diseases diseases"; the Greenview letter becomes a normal
+sentence). On the other 6 both fail the same way: wrong content, the yes/no question answered
+with "Step 1: Identify ...", code that dissolves into "< < < <". No new kind of failure in
+these 10. It is a fluency gain on the same content, not a content gain.
+
+Limits: 120 steps on top of a finished model, one seed, and the control is the same model with
+120 plain steps, so this is a pulse and not an ablation number. The weights (10 and a quarter)
+are my choice, made to match gradient sizes, not tuned.
+
+Spent on this direction: about $9.80 (four pulse launches $7.50, this arm $2.30).
+
+Next step and why it needs the owner: the paper-grade run is the standard SFT (1,525 steps from
+the 1B pretrained model, same seed as `gen-sft-big`) with this loss. The word loss slows a step
+from about 23 s to about 32 s, so it is about 14.5 hours on a Spot L40S, $24, plus about $2 for
+the six-metric evaluation and judge: about $26. That is over the $20 ask line for one job, and
+it takes the direction to about $36 against its $30 box. Not launched.
+
 ### Detour before phase 4: methods without a teacher (desk review, 2026-12-10, no GPU, $0)
 
 What has been tried without an AR teacher, all on the 1B NCM (details in the sections named in
