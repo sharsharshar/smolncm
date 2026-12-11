@@ -111,7 +111,40 @@ shift costs about two skips, 6.0, where the in-place loss is above 40; a doubled
 about 6 - log 2; the gradient reaches the generator and not the tokenizer), failing before the
 code and passing after; full suite 165 passed, 1 skipped.
 
-Pulse job `wl-pulse` (one Spot L40S, cap 5 hours, expected about 2.5 hours and $4 to $5): the
+Free check on the real 1B model before any GPU time (CPU, 30 validation answers, corrupted input
+canvas as in training; word loss in nats per word, decoded from the true levels below plus the
+pick at that level):
+
+| level | pick | words right in slot | word loss in place | with 2 slots forgiven |
+|---|---|---|---|---|
+| 5 | model, averaged | 20.0% | 4.66 | 2.96 |
+| 5 | model, top code | 17.2% | 5.02 | 3.08 |
+| 5 | true code | 25.8% | 4.15 | 2.64 |
+| 6 | model, averaged | 26.9% | 4.07 | 2.57 |
+| 6 | true code | 33.8% | 3.51 | 2.23 |
+| 7 | model, averaged | 36.5% | 3.39 | 2.14 |
+| 7 | true code | 44.9% | 2.73 | 1.78 |
+| 8 | model, averaged | 51.7% | 2.53 | 1.60 |
+| 8 | model, top code | 47.0% | 3.05 | 1.75 |
+| 8 | true code | 64.1% | 1.90 | 1.27 |
+
+In words: forgiving a 2-slot shift takes about a third off the loss at every level, and it does
+so for the true code as well (4.15 to 2.64 at level 5). So most of what the tolerance forgives
+is the decoder's own doubt about where words sit on a half-finished canvas, not the model's
+slips. The model's distance from the true code shrinks from about 0.5 to 0.3 once shifts are
+forgiven: roughly 40% of what the model loses against the true code at these levels is
+placement. The averaged pick decodes better than the top code (level 8: 51.7% against 47.0% of
+words in slot), which is the risk flagged above, in numbers: the loss trains the averaged pick
+and generation uses the top code. Small sample (30 answers); a direction, not a measurement.
+The alignment costs 1.5 s against 52 s for the decoder passes on CPU, so it is not a speed issue.
+
+Pulse job, first try (`wl-pulse`, 01:50 to 01:59 Central 2026-12-11, about $0.30): failed. I
+ran the three arms side by side at 2,048 tokens per micro-batch and they ran out of GPU memory
+before the first step; my estimate of the memory was a guess. Nothing was measured. Relaunched
+as `wl-pulse2` at 02:47 Central with 1,024-token micro-batches (the same 131,072-token steps)
+and a fallback that reruns a failed arm alone.
+
+Pulse job `wl-pulse2` (one Spot L40S, cap 5 hours, expected about 2.5 hours and $4 to $5): the
 finished 1B plain NCM (`gen-sft-big`) trained 120 more large-batch SFT steps (15.7M tokens, lr
 1e-4) three ways with the same data order: control (as before), word loss, word loss with the
 code loss at levels 5 to 8 counting a quarter. Then 1,500 questions at 12 levels, the same with
