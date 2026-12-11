@@ -88,7 +88,8 @@ has them at levels 5 to 8 (which the code loss counts as full misses, paying the
 across neighbouring slots); we will know it has a pulse if the doubled-word rate and the
 aligned-against-in-slot accuracy (`scripts/slot_errors.py`) move against a control arm.
 Budget box: 2 runs or $30 (a pulse job, about $4 to $5, then one full SFT, about $17 with the
-judge). Rule 1: the 2026-12-08 eye test stands; there is no new best model.
+judge). Spent so far: about $7.50, all on the pulse. Rule 1: the 2026-12-08 eye test stands;
+there is no new best model.
 
 What was built (commit 58b0b51, off by default, `--word-loss-levels 5 6 7 8`): at each chosen
 level the canvas is the true levels below plus the model's pick at that level, the frozen
@@ -138,21 +139,94 @@ words in slot), which is the risk flagged above, in numbers: the loss trains the
 and generation uses the top code. Small sample (30 answers); a direction, not a measurement.
 The alignment costs 1.5 s against 52 s for the decoder passes on CPU, so it is not a speed issue.
 
-Pulse job, first try (`wl-pulse`, 01:50 to 01:59 Central 2026-12-11, about $0.30): failed. I
-ran the three arms side by side at 2,048 tokens per micro-batch and they ran out of GPU memory
-before the first step; my estimate of the memory was a guess. Nothing was measured. Relaunched
-as `wl-pulse2` at 02:47 Central with 1,024-token micro-batches (the same 131,072-token steps)
-and a fallback that reruns a failed arm alone.
+Pulse job, the design (three launches failed or were stopped before the fourth ran; see below):
+the finished 1B plain NCM (`gen-sft-big`) trained 120 more large-batch SFT steps (15.7M tokens,
+lr 1e-4 decaying) three ways with the same seed and data order: control (as before), `words`
+(word loss, code loss untouched), `words-c25` (word loss, code loss at levels 5 to 8 counting a
+quarter). Then 1,500 questions at 12 levels, the same with the true first 4 and 6 levels,
+perplexity, BERTScore and the judge of each word arm against the control. Written before the
+result: it has a pulse if a word arm's doubled-word rate is at least 1 point under the control's
+(which should sit near the plain model's 5.9%) or its aligned accuracy with the true first 4
+levels is at least 2 points above the control's, with perplexity no worse. ROUGE-L alone does
+not count.
 
-Pulse job `wl-pulse2` (one Spot L40S, cap 5 hours, expected about 2.5 hours and $4 to $5): the
-finished 1B plain NCM (`gen-sft-big`) trained 120 more large-batch SFT steps (15.7M tokens, lr
-1e-4) three ways with the same data order: control (as before), word loss, word loss with the
-code loss at levels 5 to 8 counting a quarter. Then 1,500 questions at 12 levels, the same with
-the true first 4 and 6 levels, perplexity, BERTScore and the judge of each word arm against the
-control. Written before the result: it has a pulse if a word arm's doubled-word rate is at least
-1 point under the control's (which should sit near the plain model's 5.9%) or its aligned
-accuracy with the true first 4 levels is at least 2 points above the control's, with perplexity
-no worse. ROUGE-L alone does not count.
+The launches (all one Spot L40S, about $1.65 an hour; about $7.50 together):
+- `wl-pulse` (01:50 to 01:59 Central 2026-12-11, about $0.30): failed. Three arms side by side
+  at 2,048 tokens per micro-batch ran out of GPU memory within minutes of starting; my memory
+  estimate was a guess. Nothing measured.
+- `wl-pulse2` (02:47 to 03:49 Central, about $1.70): halving the micro-batch did not help, since
+  one SFT trainer holds 15 to 20 GB whatever the micro-batch. The two word arms died, the control
+  finished, and then my script hung on a bare `wait` behind a monitor loop that never ends; the
+  GPU sat idle about 18 minutes until I stopped it. The control arm was kept and reused.
+- `wl-pulse3` (03:50 to 04:30 Central, about $1.10): arms one after another, but the word arm
+  ran at 42 s a step against the control's 19 and would have broken the hour cap. Stopped by me.
+  Fix in commit 25a1aab: the alignment's inner loop became one cumulative sum per word (same
+  values and gradients to 3e-5), about 27 s a step.
+- `wl-pulse4` (04:31 to 07:11 Central, exit 0, about $4.40): the run below. Job scripts after
+  `wl-pulse2` were dry-run locally with stub commands before launch.
+
+#### Result of the pulse job (`wl-pulse4`): no pulse by the bar set beforehand
+
+1,500 validation questions, 12 levels, level 0 at the 70th percentile. Differences are paired
+over the same questions with a 95% bootstrap interval.
+
+| | control | `words` | `words-c25` |
+|---|---|---|---|
+| ROUGE-L [95% CI] | 0.242 [0.235, 0.248] | 0.243 [0.237, 0.250] | 0.244 [0.238, 0.251] |
+| ROUGE-L against control | | +0.001 [+0.001, +0.002] | +0.002 [+0.001, +0.004] |
+| BERTScore | 0.100 | 0.106 | 0.112 |
+| GPT-2 large perplexity | 45.5 | 43.6 | 41.3 |
+| doubled words | 6.0% | 5.9% | 5.7% |
+| doubled words against control (points) | | -0.12 [-0.25, +0.01] | -0.23 [-0.39, -0.07] |
+| judge: prefers the word arm (both orders averaged) | | 0.504 [0.495, 0.514] | 0.516 [0.505, 0.527] |
+| judge: word arm wins outright / control wins outright / split by order | | 12.1% / 11.2% / 76.7% | 17.0% / 13.1% / 69.9% |
+| true first 4 levels: ROUGE-L, doubled | 0.495, 4.5% | 0.497, 4.4% | 0.498, 4.3% |
+| true first 4 levels: tokens right in slot / after alignment | 21.8% / 49.8% | 22.3% / 50.6% | 22.3% / 50.0% |
+| true first 6 levels: ROUGE-L, doubled | 0.684, 3.0% | 0.686, 3.0% | 0.686, 3.0% |
+| true first 6 levels: tokens right in slot / after alignment | 57.6% / 73.0% | 57.6% / 73.3% | 57.7% / 73.4% |
+| seconds per answer (three benchmarks shared the GPU, so noisy) | 0.55 | 0.44 | 0.49 |
+
+Against the bar: doubled words fell 0.23 points where the bar was 1 point, and aligned accuracy
+with the true first 4 levels rose 0.2 to 0.8 points where the bar was 2. Missed, by a factor of
+about four. Perplexity did improve (45.5 to 41.3), so that condition held.
+
+In words: the answers got slightly more fluent and the judge tilts slightly toward the stronger
+word arm (it wins outright on 17% of questions and loses on 13%), but the failure this loss was
+aimed at, a right word landing a slot off and being written twice, hardly moved. Eye test on 10
+random questions, control next to `words-c25`: I cannot tell the two apart as a reader. Both
+show the same doubled words ("distributions distributions", "ded ded"), the same stray tokens
+and the same drift off the question (the orca question is answered with "Andean" filler by both).
+
+Diagnosis (rule 2: bug, variance or dead end):
+- Not a bug in the loss, as far as I can check: tests pass, and the three arms order the same way
+  on every measure (perplexity, doubled words, BERTScore, judge, ROUGE-L), the quarter-code arm
+  always furthest.
+- Not question noise: the paired intervals for `words-c25` exclude zero. Seed noise is not
+  measured (one seed per arm, shared with the control).
+- The test was too weak to show a 1-point move, and I should have seen that before setting the
+  bar. Two reasons. First, at weight 1 the word loss pulls about a tenth as hard as the code loss
+  at the same levels: on 5 short validation batches (CPU; the 15 long ones did not fit in memory)
+  its gradient was 9% to 14% the size of the code loss's at levels 5 to 8, pointing only partly
+  the same way (cosine 0.21 to 0.40). Second, 120 steps at a decaying 1e-4 barely move a
+  converged model: the control's own held-out loss at level 5 moved 0.03 between steps 40 and
+  120, and the training word loss did not fall in either word arm (level 5: 2.78 at step 50,
+  2.83 at step 100; 2.77 and 2.82 with the code loss at a quarter).
+- What the quarter-code arm did change: held-out code loss at levels 5 to 8 rose about 0.03
+  (level 5: 3.100 to 3.133) and code accuracy at level 5 fell a point (35.7% to 34.7%), while
+  the text got a little better. Giving up some exact-slot accuracy cost nothing visible.
+- So: not shown dead, not shown alive. A small real effect in the right direction, far under
+  the bar, from a test that could not have cleared it.
+
+Stopped here under rule 2; nothing further is launched. The full SFT is not started. Choices for
+the owner:
+1. One matched short arm, about $3: the same 120 steps with the word loss weighted 10 (so it
+   pulls as hard as the code loss) and the code loss at a quarter. If the effect grows with the
+   dose (doubled words down 0.7 points or more), the full run is justified; if it stays near
+   0.2, the loss is a dead end at this size. This would be the second and last run in the box.
+2. The full SFT with the word loss from the 1B pretrained model: about $22 with the judge by my
+   estimate (the word loss slows a step from about 19 s to 27 s), over the $20 ask line, and it skips the
+   pulse the rule asks for. Not recommended.
+3. Drop the word loss and move to option 2 or 3 of the teacher-free list, or back to gate 3.
 
 ### Detour before phase 4: methods without a teacher (desk review, 2026-12-10, no GPU, $0)
 
