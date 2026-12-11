@@ -46,7 +46,78 @@ owner also wrote that distillation looks like a dead end and non-distillation me
 I pointed out that the dead end was two-step and that distillation is the one method that helped
 (0.242 to 0.257, perplexity 46.5 to 26.2). Phase 4 (the distilled second seed) stays in the plan
 until the owner says otherwise. Phase 3 finished at 20:28 Central 2026-12-09 and gate 3 is
-delivered (below); it waits for the owner's sign-off. Nothing from phase 4 has been launched.
+delivered (below); it waits for the owner's sign-off. Nothing from phase 4 has been launched. Owner,
+2026-12-10: "can we do a quick detour and look into the non distillation first?" That is read as:
+phase 4 waits, and teacher-free methods get a desk review first (next section). It is not read
+as a gate 3 sign-off or as approval of any run.
+
+### Detour before phase 4: methods without a teacher (desk review, 2026-12-10, no GPU, $0)
+
+What has been tried without an AR teacher, all on the 1B NCM (details in the sections named in
+the results table): guidance (+0.011 to +0.013 ROUGE-L, twice the passes), best of 32 by
+agreement (+0.018, 32 times the work), rollout with one extra pass and the repairing code
+(+0.012, more doubled words), soft decisions at inference (+0.004, perplexity 46.5 to 20.8 but
+loops), decode penalties (doubled words halved, -0.008), confidence and Mean-Field selection
+(nothing), two-step levels three ways (-0.007 to -0.009), a causal decoder (fluency or content,
+not both), region by region (-0.000 at 5.7 times the SFT compute), weight averaging and
+corruption rates (nothing), code-weighted loss (-0.043), length fixes (at most +0.003). The best
+teacher-free setting is rollout plus guidance 1.5: 0.262 at twice the passes, judge 0.21 against
+the AR (plain 0.19). Nothing teacher-free has moved the judge against the AR by more than 0.02;
+distillation moved it to 0.23 at no cost at inference.
+
+One family has not been tried: a loss that does not punish a right word in the wrong slot. It
+is the standard teacher-free remedy for doubled words in parallel translation (AXE, OAXE, CTC,
+the DA-Transformer; OAXE reports repeated tokens falling from about 31% to 3% on undistilled
+data, arXiv 2210.03999, read from a search summary only). Free test of whether it has anything
+to fix here (`scripts/slot_errors.py`, test in `tests/test_slot_errors.py`): the saved `gap-diag` answers made with the true codes for the
+first K levels and the true length share the reference's canvas, so tokens compare slot by slot.
+
+| true levels K | answers on the reference's grid, of 1,500 | tokens right in their slot | right after alignment | of wrong tokens: the reference's token one slot off / two off | same by chance, per offset | doubled tokens | of doubled: one copy sits on its reference slot |
+|---|---|---|---|---|---|---|---|
+| 1 | 177 | 6.0% | 25.1% | 6.7% / 5.9% | 4.4% | 5.29% | 8% |
+| 2 | 297 | 8.7% | 31.4% | 11.2% / 8.8% | 4.3% | 5.19% | 14% |
+| 4 | 441 | 22.0% | 50.0% | 28.8% / 13.3% | 2.8% | 4.13% | 38% |
+| 6 | 693 | 56.1% | 72.3% | 39.5% / 7.7% | 2.3% | 2.61% | 68% |
+| 8 | 1,062 | 87.2% | 89.1% | 21.5% / 3.6% | 1.1% | 0.80% | 90% |
+| 10 | 1,263 | 96.2% | 96.7% | 14.1% / 2.2% | 0.7% | 0.09% | 95% |
+
+In words:
+- Once the plan is right, a large share of what the fine levels get wrong is placement, not
+  vocabulary. With the true first 4 levels the model writes half of the reference's tokens in
+  the right order but only 22% in the right slot; with 6 levels, 72% against 56%. Of the wrong
+  tokens there, 42% to 47% are the reference's own token one or two slots away, against 2% to
+  3% by chance.
+- Doubled words are mostly this: with 6 true levels, 68% of doubled tokens are a right word
+  written in its own slot and in the neighbour's; with 8, 90%.
+- Slots get fixed between levels 5 and 8 (6 to 16 positions per region): the same levels where
+  the `gap-diag` oracle found fluency returns.
+- With only 1 or 2 true levels the wrong tokens are wrong words (one slot off 7% to 11%,
+  barely over chance): placement is not the problem until the content is roughly right.
+
+Limits: only answers that tokenize back to the reference's length are counted (29% of them at
+K = 4, 46% at 6, 71% at 8), and those are likely the better answers; the plan is the true one,
+not the model's; it is measured on tokens after decoding, not on codes; it says a
+placement-tolerant loss has something to fix, not that fixing it moves the judge (the other
+half of the wrong tokens are wrong words, which is what the eye test calls filling that says
+nothing).
+
+What is left without a teacher, in my order (all the owner's calls; none is specified enough to
+build yet):
+1. A placement-tolerant loss on the levels that fix slots. Targets the doubled and dropped
+   words; pulse metric: doubled-word rate and slot-against-aligned accuracy from this script.
+   Open design question: our targets are residual codes per slot, not words, so "the right word
+   one slot over" has to be defined (for example a token-level loss through the frozen decoder,
+   or targets re-encoded from the answer shifted to match what the model has already placed).
+   One SFT run is about $16 plus $1 for the judge.
+2. SFT with about 10% empty prompts, so guidance is trained for (pretraining has them, SFT never
+   did). Pulse exists (guidance: +0.011, judge 0.53 against plain). Small expected gain, and
+   guidance still costs twice the passes. About $16.
+3. Training on the NCM's own best-of-32 answers. No AR involved, but it is distillation, and its
+   ceiling is known (best of 32: +0.018, judge 0.52 against plain, unchanged against the AR).
+   Listed for completeness; the owner asked for non-distillation.
+Not on the list because an analog already failed: self-correction and on-policy training
+(rollout: content up, fluency down), a decoder trained to repair, an AR over the plan (region by
+region: -0.000), remasking and confidence schedules (two-step, confidence unmasking).
 
 ### Phase 3: gate 3 delivered (`p3-probe2`, 12:59 to 20:28 Central 2026-12-09), waiting for sign-off
 
