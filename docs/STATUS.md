@@ -304,6 +304,30 @@ from about 23 s to about 32 s, so it is about 14.5 hours on a Spot L40S, $24, pl
 the six-metric evaluation and judge: about $26. That is over the $20 ask line for one job, and
 it takes the direction to about $36 against its $30 box. Not launched.
 
+#### Full run with the word loss (`gen-words`), approved by the owner
+
+Owner, 2026-12-11 about 12:25 Central, asked whether to launch the full run at about $26, over
+the $20 line and the direction's $30 box: "yeah, laucnh the full run". The owner also confirmed
+by question that the pulse used no distillation (it did not: plain model, original answers, the
+NCM's own frozen decoder).
+
+The job: the standard SFT as `gen-sft-big` ran it (1,525 steps of 131,072 tokens from the 1B
+pretrained model, same seed, default lr) plus the word loss at levels 5 to 8 weighted 10 with
+the code loss there at a quarter. Then 1,500 questions at 12 levels timed alone, the same with
+the true first 4 and 6 levels, perplexity, and the judge with BERTScore against the plain NCM
+and against the 1B AR seed 1. One Spot L40S, cap 18 hours (at most $30), expected about 15
+hours and $25. One seed, so it pairs with `gen-sft-big`.
+
+Risk I could not test cheaply: the pulse ran at lr 1e-4 on a finished model; this run starts
+from the pretrained model at the recipe's lr. I check the first loss lines and stop the run if
+they are not finite.
+
+Written before the result: the word loss counts as a win over the plain model (0.242, doubled
+5.9%, perplexity 46.5, judge against the AR 0.19 with 4.5% outright wins) if doubled words fall
+to 4.9% or lower and perplexity to 36.5 or lower, the judge prefers it to the plain model with
+an interval above 0.5 and more outright wins than losses, and ROUGE-L is not below the plain
+model's. Missing any of these, it is reported as a negative or partial ablation.
+
 ### Detour before phase 4: methods without a teacher (desk review, 2026-12-10, no GPU, $0)
 
 What has been tried without an AR teacher, all on the 1B NCM (details in the sections named in
