@@ -46,7 +46,10 @@ owner also wrote that distillation looks like a dead end and non-distillation me
 I pointed out that the dead end was two-step and that distillation is the one method that helped
 (0.242 to 0.257, perplexity 46.5 to 26.2). Phase 4 (the distilled second seed) stays in the plan
 until the owner says otherwise. Phase 3 finished at 20:28 Central 2026-12-09 and gate 3 is
-delivered (below); it waits for the owner's sign-off. Nothing from phase 4 has been launched. Owner,
+delivered (below). The owner signed off gate 3 on 2026-12-11 about 12:30 Central ("Sign off gate 3"),
+after asking what gate 3 and phase 4 were. Nothing from phase 4 has been launched: the owner's
+2026-12-10 message put it behind the teacher-free detour, which is still running (`gen-words`), so
+I asked whether the second distilled seed ($14) starts now or after the detour. Owner,
 2026-12-10: "can we do a quick detour and look into the non distillation first?" That is read as:
 phase 4 waits, and teacher-free methods get a desk review first (next section). It is not read
 as a gate 3 sign-off or as approval of any run.
@@ -56,8 +59,8 @@ as a gate 3 sign-off or as approval of any run.
 Owner, 2026-12-11, on the list of three teacher-free options below: "let's do this", then "go w
 your recommendation". Read as: build option 1 (the placement-tolerant loss) in the form I
 recommended (a word-level loss through the frozen decoder) and run it. Options 2 and 3 are not
-started; I told the owner I would build option 1 only until told otherwise. Gate 3 is still not
-signed off and phase 4 still waits.
+started; I told the owner I would build option 1 only until told otherwise. Gate 3 was not
+signed off at that point (it was on 2026-12-11, later the same day) and phase 4 still waits.
 
 The owner also asked whether the ROUGE-L work so far is hill climbing and whether something
 fundamental is missing. My answer, from a free count on the 1,500 validation questions (share of
@@ -396,7 +399,7 @@ Not on the list because an analog already failed: self-correction and on-policy 
 (rollout: content up, fluency down), a decoder trained to repair, an AR over the plan (region by
 region: -0.000), remasking and confidence schedules (two-step, confidence unmasking).
 
-### Phase 3: gate 3 delivered (`p3-probe2`, 12:59 to 20:28 Central 2026-12-09), waiting for sign-off
+### Phase 3: gate 3 delivered (`p3-probe2`, 12:59 to 20:28 Central 2026-12-09), signed off 2026-12-11
 
 Hypothesis (standing rule 2): this targets under-converged pretraining from noisy 4,096-token
 steps (the suspected reason more text stops helping the NCM); we will know it has a pulse if
