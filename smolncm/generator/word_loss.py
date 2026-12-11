@@ -44,20 +44,21 @@ def aligned_nll(pair: Tensor, band: int, skip: float) -> Tensor:
     state = torch.where(offsets >= 0, -skip * offsets.clamp(min=0).to(pair.dtype), UNREACHABLE).expand(n, -1)
     state = torch.where((offsets <= slots)[None], state, UNREACHABLE)
     unreachable = pair.new_full((n, 1), UNREACHABLE)
-    for i in range(1, words + 1):
-        j = i + offsets  # slots used after this step, per offset
-        match = state + pair[:, i - 1, (j - 1).clamp(0, slots - 1)]
-        match = torch.where(((j >= 1) & (j <= slots))[None], match, UNREACHABLE)
-        # Leaving word i unmatched keeps j and comes from one offset up.
-        drop_word = torch.cat([state[:, 1:], unreachable], dim=1) - skip
-        drop_word = torch.where(((j >= 0) & (j <= slots))[None], drop_word, UNREACHABLE)
+    # Everything that does not depend on the scores is laid out once: this loop runs for every
+    # micro-batch and its many small steps, not the decoder pass, set the cost of the loss.
+    used = torch.arange(1, words + 1, device=pair.device)[:, None] + offsets  # (words, offsets): slots used after word i
+    banded = pair.gather(2, (used - 1).clamp(0, slots - 1)[None].expand(n, -1, -1))  # word i against slot i + d
+    can_match, can_drop = (used >= 1) & (used <= slots), (used >= 0) & (used <= slots)
+    ramp = skip * torch.arange(2 * band + 1, device=pair.device, dtype=pair.dtype)
+    for i in range(words):
+        match = torch.where(can_match[i], state + banded[:, i], UNREACHABLE)
+        # Leaving word i unmatched keeps the slot count and comes from one offset up.
+        drop_word = torch.where(can_drop[i], torch.cat([state[:, 1:], unreachable], dim=1) - skip, UNREACHABLE)
         base = torch.logaddexp(match, drop_word)
-        # Leaving a slot unmatched moves one offset up within the same row, so it is a short scan.
-        row = [base[:, 0]]
-        for d in range(1, 2 * band + 1):
-            reachable = 1 <= int(j[d]) <= slots
-            row.append(torch.logaddexp(base[:, d], row[-1] - skip) if reachable else base[:, d])
-        state = torch.stack(row, dim=1)
+        # Leaving a slot unmatched moves one offset up within the same row: a running soft
+        # maximum with `skip` charged per offset moved.
+        scan = torch.logcumsumexp(base + ramp, dim=1) - ramp
+        state = torch.where(can_match[i], scan, base)
     return -state[:, band]
 
 
@@ -92,8 +93,13 @@ def word_loss(
         log_probs = tokenizer.decoder(canvas).float().log_softmax(dim=-1)
         log_probs = log_probs.view(rows, length // region, region, -1)[graded]  # (N, region, vocab)
         answer = batch.answer.view(rows, length // region, region)[graded]  # (N, region)
-        pair = log_probs.gather(2, answer[:, None, :].expand(-1, region, -1)).transpose(1, 2)
-        levels.append(aligned_nll(pair, config.word_loss_band, config.word_loss_skip).sum() / answer.numel())
+        levels.append(log_probs.gather(2, answer[:, None, :].expand(-1, region, -1)).transpose(1, 2))
+    # One alignment for all levels: its cost is in the number of steps, not in the rows.
+    pairs = [pair for pair in levels if pair is not None]
+    if pairs:
+        costs = aligned_nll(torch.cat(pairs), config.word_loss_band, config.word_loss_skip).split([len(pair) for pair in pairs])
+        costs = iter(cost.sum() / (len(cost) * region) for cost in costs)
+        levels = [None if pair is None else next(costs) for pair in levels]
     parts = sum(level is not None for level in base.levels) + (base.level0 is not None)
     extra = base.total.new_zeros(())
     for level, words in zip(config.word_loss_levels, levels):
