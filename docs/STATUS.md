@@ -49,7 +49,8 @@ until the owner says otherwise. Phase 3 finished at 20:28 Central 2026-12-09 and
 delivered (below). The owner signed off gate 3 on 2026-12-11 about 12:30 Central ("Sign off gate 3"),
 after asking what gate 3 and phase 4 were. Nothing from phase 4 has been launched: the owner's
 2026-12-10 message put it behind the teacher-free detour, which is still running (`gen-words`), so
-I asked whether the second distilled seed ($14) starts now or after the detour. Owner,
+I asked whether the second distilled seed ($14) starts now or after the detour. Owner, about
+12:35 Central: "Launch phase 4 now" (`gen-kd-seed1`, below the word-loss sections). Owner,
 2026-12-10: "can we do a quick detour and look into the non distillation first?" That is read as:
 phase 4 waits, and teacher-free methods get a desk review first (next section). It is not read
 as a gate 3 sign-off or as approval of any run.
@@ -330,6 +331,22 @@ Written before the result: the word loss counts as a win over the plain model (0
 to 4.9% or lower and perplexity to 36.5 or lower, the judge prefers it to the plain model with
 an interval above 0.5 and more outright wins than losses, and ROUGE-L is not below the plain
 model's. Missing any of these, it is reported as a negative or partial ablation.
+
+### Phase 4: second seed for the distilled 1B NCM (`gen-kd-seed1`, launched 2026-12-11)
+
+Owner, 2026-12-11 about 12:35 Central, after signing off gate 3: "Launch phase 4 now". The job
+is `gen-kd` again with `--seed 1` and nothing else changed: the 1B pretrained NCM, the 1B AR's
+greedy answers (the dataset's answer kept where the teacher hit the limit), 1,525 steps of
+131,072 tokens. Then the six metrics: 1,500 questions at 12 levels timed alone, the true-length
+run, perplexity, and the judge with BERTScore against the 1B AR seed 1, the plain NCM and
+distilled seed 0. One Spot L40S, cap 12 hours (at most $20), expected about 8 hours and $13
+(`gen-kd` took 7.3 hours). It runs beside `gen-words` on its own instance.
+
+This is a replicate, so there is no pass bar. What it settles: whether seed 0's numbers (ROUGE-L
+0.257, perplexity 26.2, doubled words 4.7%, judge against the AR 0.23) hold on a second seed;
+the paper then reports the two-seed mean. Still owed for phase 4 after it ends: the main table
+with total parameters (263.7M with the tokenizer against the AR's 135M) and FLOPs per token
+(4.4x against 1.0x) for the plain and distilled NCM.
 
 ### Detour before phase 4: methods without a teacher (desk review, 2026-12-10, no GPU, $0)
 
