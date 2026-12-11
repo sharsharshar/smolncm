@@ -22,6 +22,7 @@ from smolncm.generator.evaluate import evaluate_generator
 from smolncm.generator.loss import generator_loss
 from smolncm.generator.model import NCMGenerator
 from smolncm.generator.teacher import teacher_forward
+from smolncm.generator.word_loss import word_loss
 from smolncm.tokenizer.checkpoint import load_tokenizer
 from smolncm.train_utils import adamw_with_decay, autocast_for, load_resume, log_jsonl, lr_at, save_atomic
 
@@ -129,7 +130,7 @@ def train_generator(
         rng = seed_step(train_config.seed, run, step)
         for group in optimizer.param_groups:
             group["lr"] = lr_at(step - 1, train_config)
-        losses = []
+        losses, word_losses = [], []
         for micro in range(train_config.grad_accum):
             # Micro-batches draw one after another from the step's rng, so resume stays exact.
             pairs = train_data.sample(per_rank, config.pad_id, rng)
@@ -143,6 +144,10 @@ def train_generator(
                     output, inputs = teacher_forward(net, tokenizer, batch, corrupt=True, attention=attention)
                     loss = generator_loss(output, inputs, weighting=config.loss_weighting)
                     total = loss.total
+                    if config.word_loss_levels:
+                        words = word_loss(output, inputs, batch, tokenizer, config, loss)
+                        total = total + words.extra
+                        word_losses.append(words.levels)
                     if loss.level0 is None and output.level0_logits is not None:
                         # Pretraining never grades level 0, but every parameter must take part in
                         # the graph for multi-GPU gradient syncing; this adds exactly zero.
@@ -167,6 +172,7 @@ def train_generator(
                 "loss": _mean([loss.total for loss in losses]),
                 "levels": [_mean(parts) for parts in zip(*(loss.levels for loss in losses))],
                 "level0": _mean([loss.level0 for loss in losses]),
+                **({"word_loss": [_mean(parts) for parts in zip(*word_losses)]} if word_losses else {}),
                 "lr": optimizer.param_groups[0]["lr"],
                 "grad_norm": round(sum(grad_norms) / len(grad_norms), 4),
                 "clipped": round(sum(norm > train_config.grad_clip for norm in grad_norms) / len(grad_norms), 3),

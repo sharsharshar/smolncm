@@ -68,6 +68,13 @@ def main() -> None:
                         help="ablation: one corruption rate per example, uniform from 0 to 1, level 1 never corrupted")
     parser.add_argument("--loss-weighting", choices=("level", "code"), default=None,
                         help="ablation: every level counts equally (default) or every code does, so fine levels count more")
+    parser.add_argument("--word-loss-levels", type=int, nargs="+", default=None,
+                        help="placement-tolerant word loss at these levels (1-based, as in DESIGN.md)")
+    parser.add_argument("--word-loss-weight", type=float, default=None, help="word loss weight, in levels (default 1)")
+    parser.add_argument("--word-loss-code-weight", type=float, default=None,
+                        help="weight left on the code loss at the word-loss levels (default 1)")
+    parser.add_argument("--word-loss-skip", type=float, default=None,
+                        help="cost of a slot or an answer word left unmatched (default 3)")
     parser.add_argument("--ema-decays", default="",
                         help="ablation: also save running averages of the weights, e.g. 0.99,0.995")
     parser.add_argument("--canvas-mix", default=None,
@@ -119,6 +126,11 @@ def main() -> None:
         overrides["corruption_random"] = True
     if args.loss_weighting:
         overrides["loss_weighting"] = args.loss_weighting
+    if args.word_loss_levels:
+        overrides["word_loss_levels"] = tuple(level - 1 for level in args.word_loss_levels)
+        for name in ("word_loss_weight", "word_loss_code_weight", "word_loss_skip"):
+            if getattr(args, name) is not None:
+                overrides[name] = getattr(args, name)
     overrides = overrides or None
     mix = CanvasMix()
     if args.canvas_mix:

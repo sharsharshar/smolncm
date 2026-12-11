@@ -37,6 +37,16 @@ class GeneratorConfig:
     corruption_random: bool = False
     # "level": every level counts equally in the loss (default); "code": every code does.
     loss_weighting: str = "level"
+    # Placement-tolerant word loss (owner, 2026-12-11; smolncm/generator/word_loss.py): at these
+    # 0-based levels the canvas the level would leave is decoded to words and scored against the
+    # answer with each word allowed up to word_loss_band slots off, in order. Each such level's
+    # word loss counts word_loss_weight of a level and its code loss word_loss_code_weight;
+    # word_loss_skip is the cost of a slot or an answer word left unmatched. Empty: off.
+    word_loss_levels: tuple[int, ...] = ()
+    word_loss_weight: float = 1.0
+    word_loss_code_weight: float = 1.0
+    word_loss_band: int = 2
+    word_loss_skip: float = 3.0
     # Ablation (fix B): also add a learned "which region" vector to every canvas position.
     region_sticker: bool = False
     # Ablation: add a learned "which slot inside its region" vector to every canvas position, one
@@ -168,6 +178,15 @@ def _validate(config: GeneratorConfig) -> None:
         raise ValueError("every schedule entry must divide region_size")
     if config.loss_weighting not in ("level", "code"):
         raise ValueError(f"loss_weighting must be 'level' or 'code', got {config.loss_weighting!r}")
+    if config.word_loss_levels:
+        if any(not 1 <= level < len(config.schedule) for level in config.word_loss_levels):
+            raise ValueError(f"word_loss_levels are 0-based levels after level 1, got {config.word_loss_levels}")
+        if config.word_loss_band < 0 or config.word_loss_skip <= 0 or config.word_loss_weight < 0:
+            raise ValueError("word_loss_band and word_loss_weight cannot be negative and word_loss_skip must be positive")
+        # Its weights are defined against "one level"; and it reads one block of logits per level
+        # on a canvas of true codes, which the other training variants change.
+        if config.loss_weighting != "level" or config.two_step or config.rollout != "off" or config.trim_level is not None:
+            raise ValueError("the word loss needs level weighting and does not combine with two_step, rollout or trim_level")
     if config.rollout not in ("off", "pass", "generate"):
         raise ValueError(f"rollout must be 'off', 'pass' or 'generate', got {config.rollout!r}")
     if config.rollout == "off" and config.rollout_repair:

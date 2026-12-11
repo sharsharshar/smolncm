@@ -100,6 +100,15 @@ def test_pretraining_then_sft_end_to_end(tiny_config, tmp_path):
     logged = [r for r in records if "loss" in r]
     assert all(r["grad_norm"] > 0 and 0.0 <= r["clipped"] <= 1.0 for r in logged)
 
+    # The placement-tolerant word loss switched on for SFT from the same pretrained weights.
+    words = dict(word_loss_levels=(1, 2), word_loss_code_weight=0.5)
+    train_generator(sft_config, tokenizer_path, tmp_path / "data", tmp_path / "sft-words", "cpu",
+                    init_from=pretrained, model_overrides=words)
+    records = [json.loads(line) for line in (tmp_path / "sft-words" / "log.jsonl").read_text().splitlines()]
+    logged = [r for r in records if "loss" in r]
+    assert logged and all(len(r["word_loss"]) == 2 and all(w > 0 for w in r["word_loss"]) for r in logged)
+    assert load_generator(tmp_path / "sft-words" / "generator.pt", "cpu").config.word_loss_levels == (1, 2)
+
 
 def test_weight_averages_are_saved_next_to_the_last_weights_and_survive_a_restart(tiny_config, tmp_path):
     torch.manual_seed(0)
