@@ -1,4 +1,4 @@
-# Status (updated 2026-12-08)
+# Status (updated 2026-12-11)
 
 ## Standing rules from the owner (2026-12-08): read these every session
 
@@ -50,6 +50,76 @@ delivered (below); it waits for the owner's sign-off. Nothing from phase 4 has b
 2026-12-10: "can we do a quick detour and look into the non distillation first?" That is read as:
 phase 4 waits, and teacher-free methods get a desk review first (next section). It is not read
 as a gate 3 sign-off or as approval of any run.
+
+### Detour, step 2: a placement-tolerant word loss (owner, 2026-12-11: "go w your recommendation")
+
+Owner, 2026-12-11, on the list of three teacher-free options below: "let's do this", then "go w
+your recommendation". Read as: build option 1 (the placement-tolerant loss) in the form I
+recommended (a word-level loss through the frozen decoder) and run it. Options 2 and 3 are not
+started; I told the owner I would build option 1 only until told otherwise. Gate 3 is still not
+signed off and phase 4 still waits.
+
+The owner also asked whether the ROUGE-L work so far is hill climbing and whether something
+fundamental is missing. My answer, from a free count on the 1,500 validation questions (share of
+the reference's word sequences that the answer also contains, split by whether the sequence
+could be copied from the question):
+
+| reference sequence | share copyable | plain NCM | 1B AR | distilled NCM | NCM given the true first 4 levels |
+|---|---|---|---|---|---|
+| single words, in the question | 38.1% | 0.614 | 0.622 | 0.564 | 0.784 |
+| single words, new | | 0.258 | 0.300 | 0.250 | 0.457 |
+| word pairs, in the question | 12.1% | 0.403 | 0.503 | 0.370 | 0.574 |
+| word pairs, new | | 0.094 | 0.130 | 0.099 | 0.228 |
+| word triples, in the question | 6.6% | 0.279 | 0.473 | 0.281 | 0.454 |
+| word triples, new | | 0.039 | 0.071 | 0.046 | 0.115 |
+
+In words: the NCM finds nearly the same single words as the AR (0.614 against 0.622 on words
+taken from the question) but loses them as soon as order counts (three-word runs: 0.279 against
+0.473). It picks about the right words and cannot put them in a row. That is structural: the NCM
+makes 13 rounds of picks that cannot see each other inside a round, the AR makes about 250 picks
+that each see every earlier one. Most ROUGE-L gains so far added right words; the judge reads
+order, which is why it barely moved. Copying from the question is not a special weakness. This
+loss is the first teacher-free change aimed at order itself. If it does not move the judge, my
+advice is to stop patching and take the framing decision (the owner's own contribution, adaptive
+length, does not need parity with the AR).
+
+Rule 2 line: this targets right words written one or two slots away from where the reference
+has them at levels 5 to 8 (which the code loss counts as full misses, paying the model to hedge
+across neighbouring slots); we will know it has a pulse if the doubled-word rate and the
+aligned-against-in-slot accuracy (`scripts/slot_errors.py`) move against a control arm.
+Budget box: 2 runs or $30 (a pulse job, about $4 to $5, then one full SFT, about $17 with the
+judge). Rule 1: the 2026-12-08 eye test stands; there is no new best model.
+
+What was built (commit 58b0b51, off by default, `--word-loss-levels 5 6 7 8`): at each chosen
+level the canvas is the true levels below plus the model's pick at that level, the frozen
+decoder turns it into word probabilities, and the answer's words are scored under every in-order
+alignment that shifts a word at most 2 slots inside its 32-token region. A slot or word left
+unmatched costs 3.0. The gradient reaches the generator only; the tokenizer stays frozen.
+
+My choices inside it, flagged for the owner (none was specified):
+- The model's pick is the probability-weighted average of the codes, not its top code, so the
+  loss has a gradient. Risk: training on an averaged pick while generation uses the top one.
+- The levels below are the true ones, not the corrupted canvas the model was fed.
+- Alignment is per region; a word may not slide across a region seam (speed).
+- Skip cost 3.0, band 2 slots, levels 5 to 8 (6, 8, 12, 16 positions per region).
+- The word loss counts as much as one level. The code loss at those levels stays, at full weight
+  by default; `--word-loss-code-weight` lowers it. With the code loss at full weight the
+  pressure to hedge may remain, so the pulse job runs both.
+
+Checks run: `tests/test_word_loss.py` (zero tolerance equals plain cross-entropy; a one-slot
+shift costs about two skips, 6.0, where the in-place loss is above 40; a doubled word costs
+about 6 - log 2; the gradient reaches the generator and not the tokenizer), failing before the
+code and passing after; full suite 165 passed, 1 skipped.
+
+Pulse job `wl-pulse` (one Spot L40S, cap 5 hours, expected about 2.5 hours and $4 to $5): the
+finished 1B plain NCM (`gen-sft-big`) trained 120 more large-batch SFT steps (15.7M tokens, lr
+1e-4) three ways with the same data order: control (as before), word loss, word loss with the
+code loss at levels 5 to 8 counting a quarter. Then 1,500 questions at 12 levels, the same with
+the true first 4 and 6 levels, perplexity, BERTScore and the judge of each word arm against the
+control. Written before the result: it has a pulse if a word arm's doubled-word rate is at least
+1 point under the control's (which should sit near the plain model's 5.9%) or its aligned
+accuracy with the true first 4 levels is at least 2 points above the control's, with perplexity
+no worse. ROUGE-L alone does not count.
 
 ### Detour before phase 4: methods without a teacher (desk review, 2026-12-10, no GPU, $0)
 

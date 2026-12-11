@@ -110,6 +110,7 @@ generator:
 - code corruption: mean rate **0.5** (paper's pick), **decreasing across levels** / flat / off / sliding from 0.65 down to 0.10 (lighter at the fine levels) / one random rate per example from 0 to 1 with level 1 left alone (what the ncm repo's configs record). the last two tried in sft only ("these might be good to queue")
 - generator weight averaging: **off** / a running average of the weights kept during sft, decay 0.99 or 0.995, benchmarked beside the last weights
 - loss weighting: every code equal / **every level equal** / coarse levels even more
+- word loss on the slot-fixing levels ("go w your recommendation"): **off** / levels 5-8 are also graded on the words they decode to, and a word may sit up to 2 slots from where the answer has it. the code loss at those levels stays, or counts a quarter
 - sft answers: **the dataset's own** / written by an ar teacher for the same questions (distillation; "well if training based on an AR is the only way out might as well try it?"). which ar, and what to do where it loops, still to be picked
 - prompt-style pretraining: **on** / off (measure how much answers depend on the prompt by blanking it)
 - pretraining prompt length: **sampled like sft questions (cap 1024)** / fixed 32 / random up to 512 / the whole preceding document up to 1024 (closest to ar's context)
