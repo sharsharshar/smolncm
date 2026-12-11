@@ -46,11 +46,11 @@ owner also wrote that distillation looks like a dead end and non-distillation me
 I pointed out that the dead end was two-step and that distillation is the one method that helped
 (0.242 to 0.257, perplexity 46.5 to 26.2). Phase 4 (the distilled second seed) stays in the plan
 until the owner says otherwise. Phase 3 finished at 20:28 Central 2026-12-09 and gate 3 is
-delivered (below). The owner signed off gate 3 on 2026-12-11 about 12:30 Central ("Sign off gate 3"),
+delivered (below). The owner signed off gate 3 on 2026-12-11 about 12:27 Central ("Sign off gate 3"),
 after asking what gate 3 and phase 4 were. Nothing from phase 4 has been launched: the owner's
 2026-12-10 message put it behind the teacher-free detour, which is still running (`gen-words`), so
 I asked whether the second distilled seed ($14) starts now or after the detour. Owner, about
-12:35 Central: "Launch phase 4 now" (`gen-kd-seed1`, below the word-loss sections). Owner,
+12:28 Central: "Launch phase 4 now" (`gen-kd-seed1`, below the word-loss sections). Owner,
 2026-12-10: "can we do a quick detour and look into the non distillation first?" That is read as:
 phase 4 waits, and teacher-free methods get a desk review first (next section). It is not read
 as a gate 3 sign-off or as approval of any run.
@@ -310,7 +310,7 @@ it takes the direction to about $36 against its $30 box. Not launched.
 
 #### Full run with the word loss (`gen-words`), approved by the owner
 
-Owner, 2026-12-11 about 12:25 Central, asked whether to launch the full run at about $26, over
+Owner, 2026-12-11 about 12:22 Central, asked whether to launch the full run at about $26, over
 the $20 line and the direction's $30 box: "yeah, laucnh the full run". The owner also confirmed
 by question that the pulse used no distillation (it did not: plain model, original answers, the
 NCM's own frozen decoder).
@@ -321,6 +321,18 @@ the code loss there at a quarter. Then 1,500 questions at 12 levels timed alone,
 the true first 4 and 6 levels, perplexity, and the judge with BERTScore against the plain NCM
 and against the 1B AR seed 1. One Spot L40S, cap 18 hours (at most $30), expected about 15
 hours and $25. One seed, so it pairs with `gen-sft-big`.
+
+Gap found after launch, mine: `gen-sft-big` built its 131,072-token steps from 64 micro-batches
+of 2,048 tokens; this run uses 128 of 1,024 (copied from the two-step runs, because the word
+loss was only ever run at 1,024). Tokens per step, steps, seed and lr are the same, but the
+examples drawn are not the same ones in the same order, so the pairing with `gen-sft-big` is
+same-recipe, not same-data-order. Not restarted: 45 minutes were already spent and the larger
+micro-batch is untested for memory with the word loss.
+
+First check, 13:11 Central: step 50 is finite (loss 3.93, word loss 2.77 / 2.41 / 1.98 / 1.48,
+clip biting on every step, as in the plain run) at 3,990 tokens a second, so about 14 hours of
+training, inside the deadline. `gen-kd-seed1` is at step 50 too (loss 3.45 against seed 0's 3.36
+there, 6,870 tokens a second, about 8 hours of training).
 
 Risk I could not test cheaply: the pulse ran at lr 1e-4 on a finished model; this run starts
 from the pretrained model at the recipe's lr. I check the first loss lines and stop the run if
@@ -334,7 +346,7 @@ model's. Missing any of these, it is reported as a negative or partial ablation.
 
 ### Phase 4: second seed for the distilled 1B NCM (`gen-kd-seed1`, launched 2026-12-11)
 
-Owner, 2026-12-11 about 12:35 Central, after signing off gate 3: "Launch phase 4 now". The job
+Owner, 2026-12-11 about 12:28 Central, after signing off gate 3: "Launch phase 4 now". The job
 is `gen-kd` again with `--seed 1` and nothing else changed: the 1B pretrained NCM, the 1B AR's
 greedy answers (the dataset's answer kept where the teacher hit the limit), 1,525 steps of
 131,072 tokens. Then the six metrics: 1,500 questions at 12 levels timed alone, the true-length
