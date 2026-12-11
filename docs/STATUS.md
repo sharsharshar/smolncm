@@ -751,8 +751,13 @@ judge cannot tell it from the plain NCM (0.50, outright wins 21% against 20%), B
 animal"), and a loop of common words is what GPT-2 scores as likely, so part of the perplexity
 drop is repetition rather than fluency (how much was not measured). This is the case hard rule 1
 exists for: perplexity alone would have called it a win. At temperature 1.0 the canvas blurs and
-over a quarter of all words are doubled; 0.25 is between. Soft decisions were never seen in training here (the NCM reference
-trains with them), so this tests the switch at inference only. Not made the default.
+over a quarter of all words are doubled; 0.25 is between. Soft decisions were never seen in training here, so this tests the switch at inference only.
+Not made the default. Correction 2026-12-11: this line said the NCM reference trains with soft
+decisions, and the review that asked for this test said the reference enables them by default
+on XSum and WMT14. The copy of the public release on disk (HazyResearch/ncm at c702742, dated
+2026-10-14) has no soft-decision setting: `generate` picks hard codes and the XSum config is
+greedy with frequency and adjacency penalties on the words. Neither claim is backed by that
+copy; other branches or versions were not checked.
 
 ### Judge on the two small-batch pairs (`p1-evals`)
 
