@@ -1,6 +1,6 @@
 """Turn stored (prompt, canvas) pairs into generator batches, including SFT's canvas mix."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import torch
@@ -93,6 +93,17 @@ def to_generator_batch(
         canvas_regions=torch.from_numpy(canvas),
         length_labeled=torch.full((batch,), labeled),
     )
+
+
+def empty_some_prompts(batch: GeneratorBatch, rate: float, rng: np.random.Generator) -> GeneratorBatch:
+    """Hide the question on a share of the examples, so the model also learns to write an answer
+    with nothing asked: that is the pass guidance compares against. Level 0 isn't graded on those
+    examples, because generation never asks for a length without the question.
+    Rate 0 draws nothing from rng, so runs made before this option resume exactly."""
+    if rate <= 0:
+        return batch
+    gone = torch.from_numpy(rng.random(len(batch.prompt_len)) < rate)
+    return replace(batch, prompt_len=batch.prompt_len.masked_fill(gone, 0), length_labeled=batch.length_labeled & ~gone)
 
 
 def to_device(batch: GeneratorBatch, device: str) -> GeneratorBatch:

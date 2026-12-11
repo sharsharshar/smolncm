@@ -1,5 +1,5 @@
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 import numpy as np
 import pytest
@@ -7,7 +7,8 @@ import torch
 
 from conftest import padded_answers
 from smolncm.data.pairs import PairBatch, PairWriter
-from smolncm.generator.batching import CanvasMix, blend_offsets, mix_offsets, sample_canvas_regions, to_generator_batch
+from smolncm.generator.batching import (CanvasMix, blend_offsets, empty_some_prompts, mix_offsets, sample_canvas_regions,
+                                        to_generator_batch)
 from smolncm.generator.train import GeneratorTrainConfig, load_generator, train_generator
 from smolncm.tokenizer import NCMTokenizer
 
@@ -61,6 +62,20 @@ def test_pretraining_canvas_is_exact_and_sft_widens_the_answer():
     assert (sft.answer[:, 16:] == 0).all(), "the extra regions are padding"
 
 
+def test_emptying_some_prompts_hides_the_question_and_leaves_length_ungraded_there():
+    pairs = PairBatch(torch.zeros(2000, 3, dtype=torch.long), torch.full((2000,), 3), torch.ones(2000, 16, dtype=torch.long), regions=2)
+    batch = to_generator_batch(pairs, "sft", max_regions=4, pad_id=0, rng=np.random.default_rng(1))
+    rng = np.random.default_rng(2)
+    assert empty_some_prompts(batch, 0.0, rng) is batch
+    assert rng.random() == np.random.default_rng(2).random(), "rate 0 draws nothing, so old runs resume exactly"
+    emptied = empty_some_prompts(batch, 0.1, rng)
+    gone = emptied.prompt_len == 0
+    assert 0.07 < gone.float().mean() < 0.13
+    assert (emptied.prompt_len[~gone] == 3).all() and emptied.length_labeled[~gone].all()
+    assert not emptied.length_labeled[gone].any(), "the answer's length is only ever predicted with the question in view"
+    assert torch.equal(emptied.answer, batch.answer) and batch.prompt_len.min() == 3, "the input batch is untouched"
+
+
 def write_pairs(directory, seed, rows=40):
     rng = np.random.default_rng(seed)
     writer = PairWriter(region_size=8, max_regions=4)
@@ -99,6 +114,11 @@ def test_pretraining_then_sft_end_to_end(tiny_config, tmp_path):
     # The norm before clipping, averaged since the last log line, and how often the clip bit.
     logged = [r for r in records if "loss" in r]
     assert all(r["grad_norm"] > 0 and 0.0 <= r["clipped"] <= 1.0 for r in logged)
+
+    # Half the questions hidden: level 0 is still graded on the rest, and evaluation keeps every question.
+    metrics = train_generator(replace(sft_config, empty_prompt_rate=0.5), tokenizer_path, tmp_path / "data",
+                              tmp_path / "sft-empty", "cpu", init_from=pretrained)
+    assert metrics["level0_within_1"] is not None and metrics["prompt_dependence"] is not None
 
     # The placement-tolerant word loss switched on for SFT from the same pretrained weights.
     words = dict(word_loss_levels=(1, 2), word_loss_code_weight=0.5)

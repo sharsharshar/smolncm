@@ -16,7 +16,7 @@ from torch.nn.parallel import DistributedDataParallel
 
 from smolncm.data.pairs import PairDataset
 from smolncm.distributed import barrier, init_distributed, seed_step, should_stop, shutdown
-from smolncm.generator.batching import CanvasMix, to_device, to_generator_batch
+from smolncm.generator.batching import CanvasMix, empty_some_prompts, to_device, to_generator_batch
 from smolncm.generator.config import GeneratorConfig
 from smolncm.generator.evaluate import evaluate_generator
 from smolncm.generator.loss import generator_loss
@@ -50,6 +50,9 @@ class GeneratorTrainConfig:
     deadline: float | None = None  # unix time: checkpoint, evaluate and stop once reached
     resume: bool = True  # continue from <out_dir>/last.pt if it exists
     drop_prompts: bool = False  # ablation: train without prompts (evaluation still uses them)
+    # Ablation: hide the question on this share of training examples (SFT never did; guidance
+    # compares against a pass without the question). 0: off.
+    empty_prompt_rate: float = 0.0
     # Ablation: also keep running averages of the weights, one per decay, updated after every
     # optimizer step and saved as generator-ema<decay>.pt beside generator.pt.
     ema_decays: tuple[float, ...] = ()
@@ -134,7 +137,8 @@ def train_generator(
         for micro in range(train_config.grad_accum):
             # Micro-batches draw one after another from the step's rng, so resume stays exact.
             pairs = train_data.sample(per_rank, config.pad_id, rng)
-            batch = to_device(to_generator_batch(pairs, train_config.stage, config.max_regions, config.pad_id, rng, mix), device)
+            batch = to_generator_batch(pairs, train_config.stage, config.max_regions, config.pad_id, rng, mix)
+            batch = to_device(empty_some_prompts(batch, train_config.empty_prompt_rate, rng), device)
             if train_config.drop_prompts:
                 batch = replace(batch, prompt_len=torch.zeros_like(batch.prompt_len))
             # Syncing gradients across GPUs once, on the last micro-batch, is enough for their sum.

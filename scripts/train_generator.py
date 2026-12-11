@@ -75,6 +75,8 @@ def main() -> None:
                         help="weight left on the code loss at the word-loss levels (default 1)")
     parser.add_argument("--word-loss-skip", type=float, default=None,
                         help="cost of a slot or an answer word left unmatched (default 3)")
+    parser.add_argument("--empty-prompt-rate", type=float, default=defaults.empty_prompt_rate,
+                        help="ablation: share of training examples whose question is hidden (trains the pass guidance uses)")
     parser.add_argument("--ema-decays", default="",
                         help="ablation: also save running averages of the weights, e.g. 0.99,0.995")
     parser.add_argument("--canvas-mix", default=None,
@@ -98,7 +100,7 @@ def main() -> None:
         lr=args.lr, warmup_steps=min(args.warmup_steps, args.steps), eval_every=args.eval_every,
         eval_tokens_per_batch=args.eval_tokens_per_batch, attention=args.attention, compile=args.compile,
         deadline=args.deadline, checkpoint_every=args.checkpoint_every, resume=not args.no_resume, seed=args.seed,
-        ema_decays=tuple(float(d) for d in args.ema_decays.split(",") if d),
+        ema_decays=tuple(float(d) for d in args.ema_decays.split(",") if d), empty_prompt_rate=args.empty_prompt_rate,
     )
     overrides = {"layers": args.layers} if args.layers else {}
     if args.slot_sticker:
