@@ -411,6 +411,49 @@ any variant (for example the word loss only for the last 100 to 200 SFT steps, w
 the pulse actually tested), option 2 or option 3. What exists and is unreported by the six
 metrics: the pulse model (`wl-pulse5`) has no judge run against the AR.
 
+#### Owner, 2026-12-12 about 11:48 Central: "judge pulse against ar and then run option 2"
+
+Read as both, in that order, without a further check between them: (1) the judge on the pulse
+model's existing answers against the AR (`wl-judge`, launched 11:50 Central, one on-demand A10G,
+cap 2 hours, about $1; its control is judged too so the two compare), and (2) option 2 of the
+teacher-free list as one full SFT. The word loss gets no further run.
+
+### Teacher-free option 2: some questions hidden in SFT (`gen-empty`)
+
+Rule 2 line: this targets guidance comparing the answer against a no-question pass that SFT
+never trained (the plain model has not seen an SFT answer without its question since
+pretraining); we will know it has a pulse if guidance 1.5 gains more on this model than the
+plain model's +0.011 [+0.009, +0.014] ROUGE-L, paired on the same 1,500 questions, without the
+plain model's rise in doubled words (5.9% to 6.7%). Budget box: 2 runs or $30. Rule 1: the eye
+tests of 2026-12-11 and 2026-12-12 stand; there is no new best model.
+
+Built (a32afd7, and the change committed with this note): `--empty-prompt-rate`, off by
+default. My choices, flagged (the owner's list said "about 10% empty prompts" and no more):
+- 10% of training examples, chosen independently per example, at every step.
+- Level 0 (the length) is not graded on a hidden question: generation never asks for a length
+  without the question, and the no-question pass is only ever used at the later levels.
+- The choice of which questions to hide has its own random stream, so the examples, their order
+  and the canvas sizes are the ones `gen-sft-big` drew. The runs differ only in the hidden
+  questions (and in code changes since 2026-11-27, which I have not audited for random draws).
+Checks: `tests/test_generator_training.py` (hidden share near the rate, length ungraded there,
+rate 0 draws nothing, an SFT run with half the questions hidden end to end), failing before the
+code and passing after; full suite passed before launch.
+
+The job: `gen-sft-big`'s recipe exactly (1B pretrained model, 1,525 steps of 64 micro-batches
+of 2,048 tokens, same seed) with the rate at 0.1. Then 1,500 questions at 12 levels without
+guidance (timed alone) and with guidance 1.5 and 2.0, perplexity, and the judge with BERTScore:
+guided 1.5 against the plain model's guided 1.5 answers (`yardstick`), and both settings
+against the plain NCM and the 1B AR seed 1. One on-demand L40S (Spot was reclaimed yesterday),
+cap 10 hours (at most $18.60), expected about 9 hours and $16.50.
+
+Written before the result: it counts as a win if, with guidance 1.5 against the plain model
+with guidance 1.5 (ROUGE-L 0.254, doubled words 6.7%, perplexity 39.6), the paired ROUGE-L
+difference has an interval above zero, doubled words are not above 6.7%, perplexity is not
+above 39.6, and the judge prefers it with an interval above 0.5 and more outright wins than
+losses; and if without guidance it is not below the plain model (paired ROUGE-L interval not
+wholly below zero). Missing any of these, it is reported as a negative or partial ablation.
+Known ceiling either way: guidance costs twice the passes.
+
 #### Both jobs lost their instance at about 16:37 Central 2026-12-11, and were resumed
 
 `gen-words` and `gen-kd-seed1` (both Spot, both in us-east-1c) stopped syncing at 16:36 and
