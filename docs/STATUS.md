@@ -360,6 +360,57 @@ the paper then reports the two-seed mean. Still owed for phase 4 after it ends: 
 with total parameters (263.7M with the tokenizer against the AR's 135M) and FLOPs per token
 (4.4x against 1.0x) for the plain and distilled NCM.
 
+#### Result of the full run (`gen-words`, resumed as `gen-words-r2`, ended 04:48 Central 2026-12-12, exit 0): not a win
+
+All 1,525 steps finished. Cost: 4.2 hours on Spot plus 7.9 on demand, about $22.20; the
+direction has cost about $32 (box $30, exceeded with the owner's approval). 1,500 validation
+questions, 12 levels, level 0 at the 70th percentile; the plain model is `gen-sft-big`.
+
+| | plain NCM | word loss, full SFT | bar written before the run |
+|---|---|---|---|
+| ROUGE-L [95% CI] | 0.242 [0.236, 0.249] | 0.244 [0.238, 0.251]; paired +0.002 [-0.001, +0.005] | not below plain: met |
+| doubled words | 5.9% | 4.7%; paired -1.18 points [-1.44, -0.93] | 4.9% or lower: met |
+| GPT-2 large perplexity | 46.6 | 37.5 | 36.5 or lower: missed by 1.0 |
+| judge against the plain model: preferred [95%]; wins / loses / split | | 0.46 [0.44, 0.47]; 16.3% / 25.4% / 58.3% | above 0.5, more wins than losses: missed, the other way |
+| judge against the 1B AR seed 1: preferred [95%]; NCM wins / AR wins / split | 0.19 [0.18, 0.21]; 4.5% / 67.5% / 28.1% | 0.17 [0.16, 0.19]; 3.5% / 69.0% / 27.5% | |
+| BERTScore | 0.10 | 0.11 | |
+| repeated word pairs | 19.7% | 19.6% | |
+| length against the reference (median) | 1.07x | 1.12x (22 tokens longer on average) | |
+| seconds per answer, alone on an L40S | 0.42 (`speed-p1`) | 0.34 | |
+| true first 4 / 6 levels: ROUGE-L | 0.495 / 0.684 (plain plus 120 plain steps, `wl-pulse4`) | 0.477 / 0.673 | |
+
+Two of the four conditions are met and two are missed, so by the rule written beforehand this
+is a partial, mostly negative ablation: fewer doubled words and more fluent text by perplexity,
+but the judge prefers the plain model's answer outright on 25% of questions and this model's on
+16%, and against the AR it does slightly worse than the plain model.
+
+In words: trained with the word loss from the start, the model never learns where words go as
+exactly as the plain model does. Held-out code accuracy at level 5 ends at 25% against the
+plain model's 36%, at level 8 at 57% against 73%, and with the true plan handed over it
+recovers less of the answer (0.477 against 0.495 with 4 true levels). It doubles fewer words
+because it commits less to exact slots, but the answers come out longer and no better in
+content. Eye test, 10 random questions, plain next to this model: no visible winner; the same
+doubled words in different places ("making making", "community community"), one answer each
+where one model keeps the question's facts and the other loses them.
+
+Why the pulse did not carry over (my reading, not tested): the pulse added the loss for 120
+steps at a low learning rate to a model that had already learned exact placement, so it only
+loosened it slightly (level 5 code accuracy 35.7% to 30.3%), and the judge preferred that model
+to its control (0.525, 19% wins against 13%). The full run applied the same weights from the
+first SFT step at the recipe's learning rate and placement was never learned. The training word
+loss itself never fell in either case (level 5: 2.77 at step 50, 2.74 at step 1,500), so the
+loss is not being minimised so much as the code loss is being weakened. The weights (10 and a
+quarter) were chosen from the pulse and are my choice.
+
+Disclosed gaps: one seed; 128 micro-batches of 1,024 tokens against the plain run's 64 of 2,048
+(same tokens per step, different draw of examples); the run was interrupted once at step 550 and
+resumed from the step-500 checkpoint.
+
+Stopped here under rule 2: two runs in this direction, the second one negative. Not launched:
+any variant (for example the word loss only for the last 100 to 200 SFT steps, which is what
+the pulse actually tested), option 2 or option 3. What exists and is unreported by the six
+metrics: the pulse model (`wl-pulse5`) has no judge run against the AR.
+
 #### Both jobs lost their instance at about 16:37 Central 2026-12-11, and were resumed
 
 `gen-words` and `gen-kd-seed1` (both Spot, both in us-east-1c) stopped syncing at 16:36 and
@@ -1390,6 +1441,8 @@ old AR answers with old AR answers; the loop guards have not been redone, the sa
 | rollout SFT, picks from one extra pass, graded on the true code, 12 levels | plain SFT, NCM 1B large, 12 levels | +0.005 [+0.003, +0.008]; true length +0.005 [+0.002, +0.008]; doubled words 5.9% to 9.6%; perplexity 53.4 against 46.6; behind the repairing-code run by 0.006 [0.004, 0.009]; AR seed mean ahead by +0.007 [+0.001, +0.013] | gen-roll-pt |
 | rollout SFT, picks from full generation, graded on the repairing code, 12 levels | plain SFT, NCM 1B large, 12 levels | -0.039 [-0.042, -0.035]; doubled words 31.5%; perplexity 103 | gen-roll-gr |
 | rollout SFT, picks from full generation, graded on the true code, 12 levels | plain SFT, NCM 1B large, 12 levels | -0.046 [-0.050, -0.043]; true length -0.051 [-0.055, -0.048]; doubled words 36.5%; perplexity 97.9 | gen-roll-gt |
+| placement-tolerant word loss at levels 5 to 8 (weight 10, code loss there at a quarter), full SFT, 12 levels | plain SFT, NCM 1B large, 12 levels | +0.002 [-0.001, +0.005]; doubled words 5.9% to 4.7%; perplexity 46.6 to 37.5; judge 0.46 [0.44, 0.47] vs plain (wins 16%, loses 25%), 0.17 vs the AR (plain 0.19); true first 4 levels 0.477 against 0.495 | gen-words |
+| the same word loss for 120 extra steps on the finished plain model, 12 levels | the finished plain model with 120 plain steps | +0.009 [+0.008, +0.011]; doubled words 6.0% to 5.2%; perplexity 45.5 to 34.5; judge 0.53 [0.51, 0.54] vs its control (wins 19%, loses 13%); not judged against the AR | wl-pulse5 |
 | SFT on the 1B AR's answers in place of the dataset's (sequence-level distillation; teacher AR seed 1, greedy; dataset answer kept where the teacher hit the limit, 7%), 12 levels | plain SFT, NCM 1B large, 12 levels | +0.014 [+0.011, +0.018]; true length +0.012 [+0.008, +0.016]; precision 0.250 to 0.292, recall unchanged; doubled words 5.9% to 4.7%; perplexity 26.2 against 46.6; 0.041 [0.036, 0.046] behind the teacher; judge 0.54 [0.53, 0.55] vs plain, 0.23 / 0.22 vs the AR seeds (plain 0.19) | gen-kd, judge-kd |
 | guidance 1.5 / 2.0 on the distilled model, 12 levels (twice the passes) | distilled model, no guidance | +0.010 [+0.008, +0.013] / +0.011 [+0.008, +0.014]; recall 0.258 to 0.276 / 0.284; doubled words 4.7% to 5.4% / 5.7%; perplexity 24.4 / 25.3 against 26.2; judge (1.5) 0.51 vs unguided, 0.23 vs the teacher AR (unguided 0.23) | gen-kd-cfg |
 | SFT loss with every code counting equally, 12 levels (pretraining unchanged: every level equal) | plain SFT (every level equal), NCM 1B large, 12 levels | -0.043 [-0.047, -0.039]; precision / recall 0.210 / 0.216; doubled words 5.9% to 6.8%; perplexity 53.0 against 46.6 | gen-loss-code |
