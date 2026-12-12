@@ -138,7 +138,12 @@ def train_generator(
             # Micro-batches draw one after another from the step's rng, so resume stays exact.
             pairs = train_data.sample(per_rank, config.pad_id, rng)
             batch = to_generator_batch(pairs, train_config.stage, config.max_regions, config.pad_id, rng, mix)
-            batch = to_device(empty_some_prompts(batch, train_config.empty_prompt_rate, rng), device)
+            if train_config.empty_prompt_rate > 0:
+                # Its own random stream, so the examples and canvas sizes drawn from rng stay the ones a run
+                # without this option draws: the two runs then differ only in which questions are hidden.
+                hide = np.random.default_rng([train_config.seed, run.rank, step, micro, 1])
+                batch = empty_some_prompts(batch, train_config.empty_prompt_rate, hide)
+            batch = to_device(batch, device)
             if train_config.drop_prompts:
                 batch = replace(batch, prompt_len=torch.zeros_like(batch.prompt_len))
             # Syncing gradients across GPUs once, on the last micro-batch, is enough for their sum.
