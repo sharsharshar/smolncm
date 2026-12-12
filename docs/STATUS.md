@@ -406,10 +406,10 @@ Disclosed gaps: one seed; 128 micro-batches of 1,024 tokens against the plain ru
 (same tokens per step, different draw of examples); the run was interrupted once at step 550 and
 resumed from the step-500 checkpoint.
 
-Stopped here under rule 2: two runs in this direction, the second one negative. Not launched:
-any variant (for example the word loss only for the last 100 to 200 SFT steps, which is what
-the pulse actually tested), option 2 or option 3. What exists and is unreported by the six
-metrics: the pulse model (`wl-pulse5`) has no judge run against the AR.
+Stopped here under rule 2: two runs in this direction, the second one negative. Not launched
+at that point: any variant (for example the word loss only for the last 100 to 200 SFT steps,
+which is what the pulse actually tested), option 2 or option 3. The pulse model's missing
+judge run against the AR followed on the owner's word (`wl-judge`, below).
 
 #### Owner, 2026-12-12 about 11:48 Central: "judge pulse against ar and then run option 2"
 
@@ -417,6 +417,22 @@ Read as both, in that order, without a further check between them: (1) the judge
 model's existing answers against the AR (`wl-judge`, launched 11:50 Central, one on-demand A10G,
 cap 2 hours, about $1; its control is judged too so the two compare), and (2) option 2 of the
 teacher-free list as one full SFT. The word loss gets no further run.
+
+#### The pulse model against the AR (`wl-judge`, 11:50 to 12:30 Central 2026-12-12, exit 0, about $0.70)
+
+| against the 1B AR seed 1 | NCM preferred [95%] | NCM wins / AR wins / split | BERTScore NCM / AR |
+|---|---|---|---|
+| plain model plus 120 word-loss steps (`wl-pulse5`) | 0.20 [0.19, 0.21] | 4.4% / 65.8% / 29.8% | 0.13 / 0.28 |
+| its control, plain model plus 120 plain steps | 0.19 [0.18, 0.21] | 4.5% / 67.0% / 28.5% | 0.10 / 0.28 |
+| plain model, for reference | 0.19 [0.18, 0.21] | 4.5% / 67.5% / 28.1% | 0.10 / 0.28 |
+
+In words: the short word-loss stage does not move the judge against the AR. The judge liked
+the pulse model more than its control when the two were put side by side (19% wins against
+13%), but next to the AR's answer the two look the same: the NCM wins outright on about 4.4% of
+questions either way. So the late-stage word loss is a fluency polish on the NCM's own scale
+(perplexity 45.5 to 34.5, doubled words 6.0% to 5.2%, BERTScore 0.10 to 0.13) and not a step
+toward the AR. With this the pulse model has all six metrics; it stays an ablation row, and I
+do not propose the late-stage variant as a further run.
 
 ### Teacher-free option 2: some questions hidden in SFT (`gen-empty`)
 
@@ -1485,7 +1501,7 @@ old AR answers with old AR answers; the loop guards have not been redone, the sa
 | rollout SFT, picks from full generation, graded on the repairing code, 12 levels | plain SFT, NCM 1B large, 12 levels | -0.039 [-0.042, -0.035]; doubled words 31.5%; perplexity 103 | gen-roll-gr |
 | rollout SFT, picks from full generation, graded on the true code, 12 levels | plain SFT, NCM 1B large, 12 levels | -0.046 [-0.050, -0.043]; true length -0.051 [-0.055, -0.048]; doubled words 36.5%; perplexity 97.9 | gen-roll-gt |
 | placement-tolerant word loss at levels 5 to 8 (weight 10, code loss there at a quarter), full SFT, 12 levels | plain SFT, NCM 1B large, 12 levels | +0.002 [-0.001, +0.005]; doubled words 5.9% to 4.7%; perplexity 46.6 to 37.5; judge 0.46 [0.44, 0.47] vs plain (wins 16%, loses 25%), 0.17 vs the AR (plain 0.19); true first 4 levels 0.477 against 0.495 | gen-words |
-| the same word loss for 120 extra steps on the finished plain model, 12 levels | the finished plain model with 120 plain steps | +0.009 [+0.008, +0.011]; doubled words 6.0% to 5.2%; perplexity 45.5 to 34.5; judge 0.53 [0.51, 0.54] vs its control (wins 19%, loses 13%); not judged against the AR | wl-pulse5 |
+| the same word loss for 120 extra steps on the finished plain model, 12 levels | the finished plain model with 120 plain steps | +0.009 [+0.008, +0.011]; doubled words 6.0% to 5.2%; perplexity 45.5 to 34.5; judge 0.53 [0.51, 0.54] vs its control (wins 19%, loses 13%); vs the AR 0.20 [0.19, 0.21] against the control's 0.19 (wins 4.4% and 4.5%) | wl-pulse5, wl-judge |
 | SFT on the 1B AR's answers in place of the dataset's (sequence-level distillation; teacher AR seed 1, greedy; dataset answer kept where the teacher hit the limit, 7%), 12 levels | plain SFT, NCM 1B large, 12 levels | +0.014 [+0.011, +0.018]; true length +0.012 [+0.008, +0.016]; precision 0.250 to 0.292, recall unchanged; doubled words 5.9% to 4.7%; perplexity 26.2 against 46.6; 0.041 [0.036, 0.046] behind the teacher; judge 0.54 [0.53, 0.55] vs plain, 0.23 / 0.22 vs the AR seeds (plain 0.19) | gen-kd, judge-kd |
 | guidance 1.5 / 2.0 on the distilled model, 12 levels (twice the passes) | distilled model, no guidance | +0.010 [+0.008, +0.013] / +0.011 [+0.008, +0.014]; recall 0.258 to 0.276 / 0.284; doubled words 4.7% to 5.4% / 5.7%; perplexity 24.4 / 25.3 against 26.2; judge (1.5) 0.51 vs unguided, 0.23 vs the teacher AR (unguided 0.23) | gen-kd-cfg |
 | SFT loss with every code counting equally, 12 levels (pretraining unchanged: every level equal) | plain SFT (every level equal), NCM 1B large, 12 levels | -0.043 [-0.047, -0.039]; precision / recall 0.210 / 0.216; doubled words 5.9% to 6.8%; perplexity 53.0 against 46.6 | gen-loss-code |
