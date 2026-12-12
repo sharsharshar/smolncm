@@ -1,4 +1,4 @@
-# Status (updated 2026-12-11)
+# Status (updated 2026-12-12)
 
 ## Standing rules from the owner (2026-12-08): read these every session
 
@@ -359,6 +359,51 @@ This is a replicate, so there is no pass bar. What it settles: whether seed 0's 
 the paper then reports the two-seed mean. Still owed for phase 4 after it ends: the main table
 with total parameters (263.7M with the tokenizer against the AR's 135M) and FLOPs per token
 (4.4x against 1.0x) for the plain and distilled NCM.
+
+#### Both jobs lost their instance at about 16:37 Central 2026-12-11, and were resumed
+
+`gen-words` and `gen-kd-seed1` (both Spot, both in us-east-1c) stopped syncing at 16:36 and
+16:34 Central with no `exit.json`; at the 20:50 check no instance was left. Two instances gone
+in the same zone within minutes, a few minutes after a healthy check at 16:27, is what a Spot
+reclaim looks like; I could not confirm it (the instance records had aged out and this key
+cannot read CloudTrail). Nothing ran between about 16:37 and 20:53: my next check was not due
+until 20:50, so about 4.3 hours of wall time were lost, though no extra money. Checkpoints were
+on S3 (step 500 of `gen-words`, step 750 of `gen-kd-seed1`), so about 50 and 100 steps were
+redone. Relaunched at 20:53 Central on demand ($1.86 an hour against Spot's $1.78 that day, and
+no reclaim) as `gen-words-r2` (cap 11 hours) and `gen-kd-seed1-r2` (cap 6 hours), same scripts,
+same run folders; the trainer resumes from `last.pt` with the same per-step random draws.
+
+#### Phase 4 result: the distilled model holds on a second seed (`gen-kd-seed1-r2`, ended 01:08 Central 2026-12-12, exit 0)
+
+All 1,525 steps finished. Cost: 4.1 hours on Spot plus 4.25 on demand, about $15.30 (the phase
+budget was $14). 1,500 validation questions, 12 levels, level 0 at the 70th percentile.
+
+| distilled 1B NCM | ROUGE-L [95%] | true length | BERTScore | GPT-2 large perplexity | doubled words | judge vs 1B AR seed 1: preferred [95%]; NCM wins / AR wins / split | judge vs plain NCM: preferred [95%]; wins / loses / split | seconds per answer |
+|---|---|---|---|---|---|---|---|---|
+| seed 0 (`gen-kd`) | 0.257 [0.250, 0.264] | 0.267 | 0.13 | 26.2 | 4.7% | 0.23 [0.21, 0.24]; 6% / 61% / 33% | 0.54 [0.53, 0.55]; 26% / 17% / 57% | 0.41 (`speed-p1`) |
+| seed 1 (`gen-kd-seed1`) | 0.257 [0.250, 0.264] | 0.269 [0.261, 0.276] | 0.14 | 25.3 | 4.8% | 0.23 [0.21, 0.24]; 5.6% / 60.9% / 33.5% | 0.55 [0.53, 0.56]; 25.9% / 16.9% / 57.1% | 0.33 |
+| mean of the two | 0.257 | 0.268 | 0.14 | 25.7 | 4.8% | 0.23; 6% / 61% / 33% | 0.54; 26% / 17% / 57% | |
+
+Seed 1 against seed 0, judged directly: preferred 0.50 [0.49, 0.51], each wins outright on
+17.6%, split 64.8%. In words: the two seeds are the same model as far as any of the six
+measures can tell. Distillation's gain over the plain NCM (0.242 to 0.257, perplexity 46.5 to
+about 26, doubled words 5.9% to 4.8%, the judge picking it over the plain model on 26% of
+questions against 17%) is not a seed effect. What it does not change also holds: against the AR
+the judge still picks the AR outright on 61% of questions and the NCM on 6%. The two timings
+differ by run, not by model (seed 0's is from the dedicated speed benchmark).
+
+Main table for the paper, with the cost columns the directive asked for (1B pretraining tokens,
+large-batch SFT, 12 NCM levels; parameters and FLOPs from the accounting section):
+
+| model | parameters to run it | FLOPs per answer token | ROUGE-L [95%] | BERTScore | doubled words | GPT-2 large perplexity | judge: NCM preferred against the AR | hits the 512 limit |
+|---|---|---|---|---|---|---|---|---|
+| AR, SmolLM2-135M shape | 135M | 1.0x | 0.298 [0.289, 0.306] | 0.28 | 1.1% | not rescored here | | 8% |
+| NCM, plain | 263.7M (generator 170.1M + frozen tokenizer 93.6M) | 4.4x | 0.242 [0.236, 0.249] | 0.10 | 5.9% | 46.5 | 0.19 [0.18, 0.21] | 0% |
+| NCM, distilled from the AR, mean of 2 SFT seeds | 263.7M | 4.4x | 0.257 | 0.14 | 4.8% | 25.7 | 0.23 | 0% |
+
+Phase 4 is complete as the directive wrote it. Not done: the AR's perplexity was not rescored
+in this job; a second seed of the plain large-batch NCM exists (`gen-sft-seed1`, 0.242) but the
+plain row above is seed 0 alone.
 
 ### Detour before phase 4: methods without a teacher (desk review, 2026-12-10, no GPU, $0)
 
