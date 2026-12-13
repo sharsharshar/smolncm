@@ -1,4 +1,4 @@
-# Status (updated 2026-12-12, evening)
+# Status (updated 2026-12-13)
 
 ## Standing rules from the owner (2026-12-08): read these every session
 
@@ -12,6 +12,23 @@ There are two rules; the owner confirmed on 2026-12-09 that "three" was a typo.
    [low-variance mechanism metric] moves." Cap each new direction at 2 runs (or $30). If it does
    not show a pulse within the box, pause and escalate with a diagnosis (bug, variance or dead
    end) before spending another dollar on variants.
+
+## Where things stand (2026-12-13): nothing is running, nothing is queued
+
+- The 2026-12-08 directive is finished: gates 1 and 3 signed off, gate 2 closed by the owner as
+  a negative ablation, phase 4 done (the distilled model holds on a second seed).
+- The teacher-free list is closed. Owner, 2026-12-13 about 13:45 Central, on my recommendation
+  to skip option 3: "let's close out teacher free". Option 1 (word loss) and option 2 (hidden
+  questions) are negative ablations with all six metrics; option 3 (training on the NCM's own
+  best-of-32 answers, about $130 to $145) was not run. No teacher-free change moved the judge
+  against the AR by more than 0.02.
+- Best NCM for the paper: distilled from the 1B AR, mean of two seeds: ROUGE-L 0.257,
+  perplexity 25.7, doubled words 4.8%, judge against the AR 0.23 (plain 0.242, 46.5, 5.9%,
+  0.19; AR 0.298). Main table with parameters and FLOPs: "Phase 4 result" below.
+- Still paused by the directive and not asked for since: teacher variants, rollout plus
+  distillation, 10B pretraining. Owed: the AR's perplexity in the main table.
+- What to run next: nothing until the owner names a direction. Standing rules 1 and 2 apply to
+  whatever comes next.
 
 ## The 2026-12-08 directive: gated plan, strictly in order
 
