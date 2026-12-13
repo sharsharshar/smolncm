@@ -1,4 +1,4 @@
-# Status (updated 2026-12-12)
+# Status (updated 2026-12-12, evening)
 
 ## Standing rules from the owner (2026-12-08): read these every session
 
@@ -469,6 +469,56 @@ above 39.6, and the judge prefers it with an interval above 0.5 and more outrigh
 losses; and if without guidance it is not below the plain model (paired ROUGE-L interval not
 wholly below zero). Missing any of these, it is reported as a negative or partial ablation.
 Known ceiling either way: guidance costs twice the passes.
+
+#### Result (`gen-empty`, 11:55 to 19:55 Central 2026-12-12, exit 0, all 1,525 steps, on demand, about $14.90): no gain
+
+1,500 validation questions, 12 levels, level 0 at the 70th percentile. Plain is `gen-sft-big`;
+its guided answers are from `yardstick`. Paired differences have 95% bootstrap intervals.
+
+| | plain, no guidance | hidden questions, no guidance | plain, guidance 1.5 | hidden questions, guidance 1.5 | hidden questions, guidance 2.0 |
+|---|---|---|---|---|---|
+| ROUGE-L [95% CI] | 0.242 [0.236, 0.249] | 0.242 [0.236, 0.249] | 0.254 [0.247, 0.261] | 0.252 [0.245, 0.259] | 0.253 [0.246, 0.260] |
+| BERTScore | 0.10 | 0.10 | 0.11 | 0.11 | |
+| GPT-2 large perplexity | 46.6 | 46.7 | 39.6 | 40.3 | 38.2 |
+| doubled words | 5.9% | 5.7% | 6.7% | 6.3% | 6.9% |
+| judge vs 1B AR seed 1: preferred [95%]; NCM wins / AR wins / split | 0.19 [0.18, 0.21]; 4.5% / 67.5% / 28.1% | 0.20 [0.18, 0.21]; 5.6% / 67.3% / 27.1% | | 0.21 [0.19, 0.22]; 5.5% / 65.2% / 29.3% | |
+| judge vs plain, no guidance: preferred [95%]; wins / loses / split | | 0.49 [0.48, 0.50]; 16.8% / 18.7% / 64.5% | | 0.52 [0.51, 0.53]; 20.7% / 16.4% / 62.9% | |
+| passes; seconds per answer, alone on an L40S | 13.1; 0.42 (`speed-p1`) | 13.1; 0.34 | 25.1 | 25.1; 0.62 | 25.0; 0.61 |
+
+Against the bar, guided 1.5 against the plain model guided 1.5:
+- ROUGE-L, paired: -0.002 [-0.004, +0.000]. Interval above zero: missed.
+- Doubled words 6.3% against 6.7% (paired -0.32 points [-0.59, -0.06]). Not above 6.7%: met.
+- Perplexity 40.3 against 39.6. Not above 39.6: missed.
+- Judge, the two guided answers side by side: 0.50 [0.49, 0.51], wins 16.5%, loses 17.0%,
+  split 66.5%. Preferred with more wins than losses: missed, a tie.
+- Without guidance not below plain: -0.000 [-0.003, +0.002]. Met.
+Rule 2 pulse (guidance gains more than the plain model's +0.011): no. Guidance 1.5 adds +0.010
+[+0.008, +0.012] on this model and +0.012 [+0.009, +0.014] on the plain one.
+
+In words: hiding the question on a tenth of the SFT examples did train the no-question pass,
+and it made no difference to the answers. The gap between the held-out loss without and with
+the question fell from 24% on the plain model to 15% here, at no cost to the normal loss (2.254
+against 2.247). But guidance then helps exactly as much as it did before, the guided answers of
+the two models are a tie for the judge, and doubled words under guidance drop only from 6.7% to
+6.3%. So guidance on the plain model was not held back by an untrained no-question pass.
+Reported as a negative ablation. I did not run an eye test: no setting here is a new best
+model, and no further run is proposed.
+
+Diagnosis for rule 2: a dead end, not a bug or noise. The mechanism metric moved as intended
+(the no-question loss), the runs share data order and seed, and every paired interval for the
+outcome sits on zero. Stopped after one run; the second run of the box is not used. Spent on
+this direction: about $14.90.
+
+Where the teacher-free list stands (2026-12-12): option 1 (word loss) is a mostly negative
+ablation with a small fluency-only gain as a late stage; option 2 is negative; option 3
+(training on the NCM's own best-of-32 answers) is not started. Option 3 costed, not launched:
+writing 32 candidates for the 444k training questions is about 3.4B answer tokens, about 77
+L40S hours at the 12,500 tokens a second the speed benchmark measured, about $130 to $145
+before the SFT itself; its ceiling is known from inference (best of 32: +0.018 ROUGE-L, judge
+0.52 against plain, unchanged against the AR), and it is distillation, which the owner set
+aside for this list. It needs the owner's word (over $20). Nothing teacher-free has moved the
+judge against the AR by more than 0.02; distillation from the AR remains the one change that
+did (0.19 to 0.23, now on two seeds).
 
 #### Both jobs lost their instance at about 16:37 Central 2026-12-11, and were resumed
 
@@ -1500,6 +1550,7 @@ old AR answers with old AR answers; the loop guards have not been redone, the sa
 | rollout SFT, picks from one extra pass, graded on the true code, 12 levels | plain SFT, NCM 1B large, 12 levels | +0.005 [+0.003, +0.008]; true length +0.005 [+0.002, +0.008]; doubled words 5.9% to 9.6%; perplexity 53.4 against 46.6; behind the repairing-code run by 0.006 [0.004, 0.009]; AR seed mean ahead by +0.007 [+0.001, +0.013] | gen-roll-pt |
 | rollout SFT, picks from full generation, graded on the repairing code, 12 levels | plain SFT, NCM 1B large, 12 levels | -0.039 [-0.042, -0.035]; doubled words 31.5%; perplexity 103 | gen-roll-gr |
 | rollout SFT, picks from full generation, graded on the true code, 12 levels | plain SFT, NCM 1B large, 12 levels | -0.046 [-0.050, -0.043]; true length -0.051 [-0.055, -0.048]; doubled words 36.5%; perplexity 97.9 | gen-roll-gt |
+| question hidden on 10% of SFT examples (trains the no-question pass guidance uses), 12 levels, without / with guidance 1.5 | plain SFT, NCM 1B large, 12 levels, without / with guidance 1.5 | -0.000 [-0.003, +0.002] / -0.002 [-0.004, +0.000]; guidance adds +0.010 here against +0.012 on plain; doubled words 5.7% / 6.3% against 5.9% / 6.7%; perplexity 46.7 / 40.3 against 46.6 / 39.6; judge guided vs plain guided 0.50 [0.49, 0.51], vs the AR 0.21 guided, 0.20 not (plain 0.19) | gen-empty |
 | placement-tolerant word loss at levels 5 to 8 (weight 10, code loss there at a quarter), full SFT, 12 levels | plain SFT, NCM 1B large, 12 levels | +0.002 [-0.001, +0.005]; doubled words 5.9% to 4.7%; perplexity 46.6 to 37.5; judge 0.46 [0.44, 0.47] vs plain (wins 16%, loses 25%), 0.17 vs the AR (plain 0.19); true first 4 levels 0.477 against 0.495 | gen-words |
 | the same word loss for 120 extra steps on the finished plain model, 12 levels | the finished plain model with 120 plain steps | +0.009 [+0.008, +0.011]; doubled words 6.0% to 5.2%; perplexity 45.5 to 34.5; judge 0.53 [0.51, 0.54] vs its control (wins 19%, loses 13%); vs the AR 0.20 [0.19, 0.21] against the control's 0.19 (wins 4.4% and 4.5%) | wl-pulse5, wl-judge |
 | SFT on the 1B AR's answers in place of the dataset's (sequence-level distillation; teacher AR seed 1, greedy; dataset answer kept where the teacher hit the limit, 7%), 12 levels | plain SFT, NCM 1B large, 12 levels | +0.014 [+0.011, +0.018]; true length +0.012 [+0.008, +0.016]; precision 0.250 to 0.292, recall unchanged; doubled words 5.9% to 4.7%; perplexity 26.2 against 46.6; 0.041 [0.036, 0.046] behind the teacher; judge 0.54 [0.53, 0.55] vs plain, 0.23 / 0.22 vs the AR seeds (plain 0.19) | gen-kd, judge-kd |
