@@ -13,7 +13,7 @@ There are two rules; the owner confirmed on 2026-12-09 that "three" was a typo.
    not show a pulse within the box, pause and escalate with a diagnosis (bug, variance or dead
    end) before spending another dollar on variants.
 
-## Where things stand (2026-12-14): the tokenizer screen is the only thing running
+## Where things stand (2026-12-14): nothing is running; the tokenizer screen is scored
 
 - The 2026-12-08 directive is finished: gates 1 and 3 signed off, gate 2 closed by the owner as
   a negative ablation, phase 4 done (the distilled model holds on a second seed).
@@ -34,8 +34,10 @@ There are two rules; the owner confirmed on 2026-12-09 that "three" was a typo.
   CPU, $0, no training; result in the next section. It supports "the codes are much harder to
   predict than the text" and does not show that a different tokenizer would close the gap.
 - 2026-12-14, later: the owner greenlit a tokenizer direction in two steps (next section). Step 1,
-  a reconstruction screen, is the only thing to run now. Step 2 does not start until step 1's
-  result is recorded.
+  a reconstruction screen, ran (`tok-screen`, about $5.50) and missed its bar: no 10-level
+  variant rebuilds the text; an 11-level one with an encoder and a 256-code last level comes
+  nearest (99.07% of benchmark tokens after 6,000 steps). Step 2 has not started and waits for
+  the owner's choice of what it starts from. Nothing is running.
 
 ## Tokenizer direction (owner, 2026-12-14): step 1 greenlit, step 2 decided and waiting
 
@@ -96,6 +98,61 @@ variant wins, the next question is whether its mistakes turn into fluent wrong w
 
 Cost: my quote to the owner ("about $3 to $5") was low. Four variants are about 3.5 to 4 L40S
 hours, about $7 on demand ($1.86 an hour); the hour cap is 6 ($11.20 at most).
+
+Result (`tok-screen`, on-demand g6e.xlarge, 05:11 to 08:10 Central 2026-12-14, 2.97 hours,
+about $5.50; the instance ended itself; no fallback to smaller batches, peak memory 30.9 of 46
+GB; tokenizers saved under `runs/tok-screen/<variant>/tokenizer.pt`). Every variant finished its
+6,000 steps. Held out = token accuracy on the tokenizer's validation text from all levels;
+benchmark = the 1,500 benchmark answers.
+
+| Variant | Held out, step 3,000 | Held out, step 6,000 | Benchmark tokens | Capitalized words | Answers word for word | Level 1 to 4 codes in use |
+|---|---|---|---|---|---|---|
+| `gen-12lv` (12 levels, the bar) | 97.30% | 98.92% | 99.80% at step 30,000 | | 77% at step 30,000 | |
+| `enc-fine256` | 96.19% | 97.60% | 99.07% | 97.9% | 35% | 71%, 93%, 98%, 99% |
+| `enc-fine256` cut at 10 levels | | | 97.65% | 95.8% | 13% | |
+| `enc` | 93.28% | 94.99% | 97.91% | 96.0% | 16% | 66%, 88%, 97%, 99% |
+| `gen-gtop` (12 levels, one at 32) | 90.93% | 94.08% | 98.42% at step 30,000 | 97.0% | 20% at step 30,000 | 40%, 64%, 88%, 94% |
+| `dec4` | 88.01% | 89.94% | 94.95% | 90.9% | 6% | 24%, 37%, 53%, 68% |
+| `base` | 85.79% | 87.56% | 93.23% | 88.7% | 4% | 22%, 35%, 50%, 66% |
+
+Speed was 74,000 to 84,000 tokens a second for all four, so the encoder and the deeper decoder
+cost almost nothing in tokenizer training.
+
+In words:
+
+- The bar ("at or above `gen-12lv`'s curve at equal steps") is missed by all four. The nearest,
+  `enc-fine256`, is 1.3 points under it at step 6,000 and gets about one benchmark token in 108
+  wrong where the fully trained 12-level tokenizer gets one in 500.
+- Ten levels alone do not rebuild the text, whatever is added: the best 10-level variant gets
+  one benchmark token in 48 wrong.
+- The encoder is the largest single help: +5.1 points held out at step 6,000 over the same
+  tokenizer without it (94.99% against 89.94%). It also changes how the coarse codebooks are
+  used: 66% to 99% of the level 1 to 4 entries are in use, against 24% to 68% without it. That
+  cuts both ways for step 2: more of each codebook in use means the coarse codes can carry more
+  information, and it can also mean more bits for the generator to predict. Predictability was
+  not measured here.
+- The 4-layer decoder alone is worth +2.4 points over one layer (89.94% against 87.56%).
+- The 256-code 11th level is worth +2.6 points on top of the encoder (97.60% against 94.99%)
+  and takes exact answers from 16% to 35%. It adds 32 positions per region (140 in all, against
+  108 and the current 172), so FLOPs per answer token would be about 3.6x the AR's rather than
+  2.8x or 4.4x.
+- Numbers are rebuilt almost perfectly everywhere (99.9%); capitalized words are the weak spot
+  in every variant.
+
+Projection, not a result: `gen-12lv`'s held-out error fell from 1.08% to 0.49% between steps
+6,000 and 30,000, and benchmark error has run at about 0.4 of held-out error for every
+tokenizer here. If `enc-fine256` follows the same path it ends near 98.9% held out and 99.5% to
+99.6% of benchmark tokens: right at the gate, not clearly over it.
+
+Where that leaves the direction. Rule 2's pulse metric (nats per answer token on the levels a
+tokenizer needs, at 99.5% or better reconstruction) has not been measured for any new
+tokenizer; the screen was reconstruction only. One of the direction's two runs is used ($5.50).
+The best encoder-equipped variant is `enc-fine256`, so by the owner's handoff note it is the
+one step 2 would start from, but it has not shown 99.5% and step 2's own kill line is 99.3%.
+Note for the like-for-like comparison: it needs 11 levels, so its number to beat is not 5.82
+(levels 1 to 10 of `fine-15lv`, which rebuild only 92.7%) but something between that and 8.18
+(all 12 levels of `fine-15lv`). Waiting on the owner (asked 08:15 Central 2026-12-14): train
+`enc-fine256` to 30,000 steps as step 2's no-penalty arm first, change the variant, or stop.
 
 ### Step 2: rate penalty (decided by the owner, not started)
 
