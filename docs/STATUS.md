@@ -36,8 +36,9 @@ There are two rules; the owner confirmed on 2026-12-09 that "three" was a typo.
 - 2026-12-14, later: the owner greenlit a tokenizer direction in two steps (next section). Step 1,
   a reconstruction screen, ran (`tok-screen`, about $5.50) and missed its bar: no 10-level
   variant rebuilds the text; an 11-level one with an encoder and a 256-code last level comes
-  nearest (99.07% of benchmark tokens after 6,000 steps). Step 2 has not started and waits for
-  the owner's choice of what it starts from. Nothing is running.
+  nearest (99.07% of benchmark tokens after 6,000 steps). The owner then set Run 2: a penalty
+  against no-penalty pulse test at screen length on a 12-level tokenizer with the encoder. Its
+  plan is quoted (next section) and waits for the owner's go-ahead. Nothing is built or running.
 
 ## Tokenizer direction (owner, 2026-12-14): step 1 greenlit, step 2 decided and waiting
 
@@ -151,10 +152,66 @@ The best encoder-equipped variant is `enc-fine256`, so by the owner's handoff no
 one step 2 would start from, but it has not shown 99.5% and step 2's own kill line is 99.3%.
 Note for the like-for-like comparison: it needs 11 levels, so its number to beat is not 5.82
 (levels 1 to 10 of `fine-15lv`, which rebuild only 92.7%) but something between that and 8.18
-(all 12 levels of `fine-15lv`). Waiting on the owner (asked 08:15 Central 2026-12-14): train
-`enc-fine256` to 30,000 steps as step 2's no-penalty arm first, change the variant, or stop.
+(all 12 levels of `fine-15lv`). Asked 08:15 Central 2026-12-14; the owner's answer is the next
+section: do not train `enc-fine256` further.
 
-### Step 2: rate penalty (decided by the owner, not started)
+### Run 2: the step 2 pulse test (owner, 2026-12-14, after the screen; quoted, not launched)
+
+Owner: "Don't train `enc-fine256` to 30,000 steps. Spending Run 2 on an unpenalized full-length
+run burns our 2-run cap without ever measuring the Rule 2 pulse metric (nats/token), and
+`enc-fine256` has almost no rate-distortion headroom [...] Let's make Run 2 a single, clean Step
+2 pulse test inside the remaining ~$24.50 of the $30 box". The owner's four points:
+
+1. Prior: "condition the prior on preceding text plus the coarser levels of the same answer."
+2. Headroom: use a schedule with room at lambda = 0, "either the 12-level schedule (with the
+   2-layer region encoder + 4-layer decoder, or plain 12-level if cleaner) or `enc` with a full
+   4,096-code 11th level. Pick whichever gives the cleanest like-for-like comparison against the
+   12-level baseline".
+3. "Run `no-penalty` (lambda = 0) vs `with-penalty` (lambda > 0) side-by-side at screen length
+   (e.g., 6k-10k steps) and score both with the 8-layer probe generators on nats per answer
+   token (broken down by level group: 1-4, 5-7, 8+) plus benchmark token reconstruction. Don't
+   pay for a 30k run until the penalty proves it actually drops nats/token without collapsing
+   reconstruction."
+4. "log the hard-code conditional cross-entropy on held-out text alongside the relaxed rate
+   loss so we verify the discrete codes are actually getting more predictable and the encoder
+   isn't just gaming the soft temperature/distances."
+5. "Quote the exact Run 2 plan (architecture choice, step count, lambda, pulse bar, and cost
+   within the remaining ~$24.50) before launching."
+
+The plan as quoted to the owner (09:10 Central; waiting for the go-ahead, nothing built yet):
+
+- Tokenizer, both arms: the 12-level schedule 1-2-3-4-6-8-12-16-24-32-32-32, 4,096 codes per
+  level, the 2-layer region encoder, the 1-layer decoder. One change from the 12-level baseline
+  (the encoder, which the penalty needs), same 172 positions per region, so level groups line
+  up one to one and a change in nats is predictability, not fewer positions.
+- Data: the generator's pretraining pairs (`data/generator/pretrain-1b`), because the prior
+  needs the preceding text; the continuation is the text the tokenizer rebuilds. 9,000 steps of
+  32,768 tokens, standard recipe.
+- Prior (trained in both arms, on the hard codes only): frozen SmolLM2-135M token embeddings,
+  a linear map to 384, 2 causal layers over the last 256 prompt tokens; then for level k a
+  shared 2-layer bidirectional trunk reads the prompt states and the canvas of hard codes from
+  levels below k, and a head per level scores that level's 4,096 codes.
+- Penalty arm: lambda = 0.08 per text token, 0 until step 3,000, linear to full at step 5,000,
+  held to 9,000. The encoder's rate term is the cross-entropy between a soft assignment (softmax
+  of negative squared distance to each code over a per-level temperature) and the prior's
+  distribution, with the prior held fixed for that term; reconstruction keeps hard codes. Nested
+  dropout stays at 50%. The term is computed on a quarter of each batch to keep the step cheap.
+- Logged on held-out text at every evaluation, both arms: the prior's cross-entropy on the hard
+  codes by level group, the soft rate, and the soft assignment's mass on the hard code.
+- Probes: 8 layers by 576, 50M tokens of standard pretraining, on the lambda = 0 tokenizer, the
+  lambda = 0.08 tokenizer and `fine-15lv` (the baseline, which also answers whether the encoder
+  alone packs more into levels 1 to 4). Scored with true codes fed in on held-out pretraining
+  pairs: nats per text token for levels 1 to 4, 5 to 7 and 8 to 12, with intervals.
+- Pulse bar: the penalty arm's probe pays at least 5% fewer nats per token than the lambda = 0
+  arm's, in total and on levels 1 to 7, with benchmark tokens rebuilt at 99.3% or better and
+  within 0.3 points of the lambda = 0 arm, level 1 to 4 codes in use at 25% or more, and the
+  prior's hard-code cross-entropy falling with the soft rate. Under 2% is no pulse; between is
+  inconclusive and goes back to the owner.
+- Cost: two on-demand g6e.xlarge jobs side by side, about 6 to 6.5 GPU hours, about $11 to $12;
+  hour caps 5 and 4, so $16.75 at most. With the screen that is $17 expected and $22.25 at most
+  for the direction, inside the $30 box.
+
+### Step 2: the owner's first settings (superseded where Run 2 above differs)
 
 Owner, 2026-12-14, on the encoder survivor of step 1:
 
