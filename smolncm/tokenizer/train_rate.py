@@ -142,6 +142,8 @@ def train_rate(model_config: TokenizerConfig, prior_config: PriorConfig, train_c
                 "rate_weight": round(weight, 5),
                 "lr": optimizer.param_groups[0]["lr"],
                 "tokens_per_s": int(seen / (time.perf_counter() - start)),
+                # The prior and the soft assignment sit beside a model that already fills most of an L40S.
+                **({"gpu_gb": round(torch.cuda.max_memory_allocated() / 2**30, 1)} if device.startswith("cuda") else {}),
             })
         stop = step % 10 == 0 and should_stop(train_config.deadline, out_dir, RUN, device)
         last = stop or step == train_config.steps
