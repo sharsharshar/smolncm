@@ -13,7 +13,7 @@ There are two rules; the owner confirmed on 2026-12-09 that "three" was a typo.
    not show a pulse within the box, pause and escalate with a diagnosis (bug, variance or dead
    end) before spending another dollar on variants.
 
-## Where things stand (2026-12-14): nothing is running; the tokenizer screen is scored
+## Where things stand (2026-12-14): nothing is running; Run 2 is scored and the tokenizer direction is paused for the owner
 
 - The 2026-12-08 directive is finished: gates 1 and 3 signed off, gate 2 closed by the owner as
   a negative ablation, phase 4 done (the distilled model holds on a second seed).
@@ -38,9 +38,17 @@ There are two rules; the owner confirmed on 2026-12-09 that "three" was a typo.
   variant rebuilds the text; an 11-level one with an encoder and a 256-code last level comes
   nearest (99.07% of benchmark tokens after 6,000 steps). The owner then set Run 2: a penalty
   against no-penalty pulse test at screen length on a 12-level tokenizer with the encoder. Its
-  plan is quoted (next section) and waits for the owner's go-ahead. Nothing is built or running.
+  plan was quoted, the owner said "Build and launch Run 2", and it ran (`rate-pulse-0`,
+  `rate-pulse-p`, about $9.30).
+- Run 2 result: inconclusive by its bar. The penalty made the codes 6.2% cheaper for a probe
+  generator at no reconstruction cost, but only 2.9% cheaper on levels 1 to 7 (the bar asked 5%
+  on both), and both arms rebuild 99.17% of benchmark tokens at this length, under the 99.3%
+  line. The larger finding: the encoder tokenizer's codes cost the probe 38% more than the
+  current tokenizer's, so even with the penalty they are 30% dearer. The direction's two runs
+  are used ($14.80 of the $30 box). Paused under rule 2 with a diagnosis ("Run 2 result" below);
+  nothing further launches without the owner.
 
-## Tokenizer direction (owner, 2026-12-14): step 1 greenlit, step 2 decided and waiting
+## Tokenizer direction (owner, 2026-12-14): both runs used, paused for the owner
 
 Where it came from. The owner pasted an outside plan with two bets: a structural cleanup (a
 2-layer encoder inside each region, a 4-layer decoder, no levels 11 to 15 or a tiny refinement
@@ -155,7 +163,7 @@ Note for the like-for-like comparison: it needs 11 levels, so its number to beat
 (all 12 levels of `fine-15lv`). Asked 08:15 Central 2026-12-14; the owner's answer is the next
 section: do not train `enc-fine256` further.
 
-### Run 2: the step 2 pulse test (owner, 2026-12-14, after the screen; quoted, not launched)
+### Run 2: the step 2 pulse test (owner, 2026-12-14, after the screen; run, result below)
 
 Owner: "Don't train `enc-fine256` to 30,000 steps. Spending Run 2 on an unpenalized full-length
 run burns our 2-run cap without ever measuring the Rule 2 pulse metric (nats/token), and
@@ -178,7 +186,7 @@ run burns our 2-run cap without ever measuring the Rule 2 pulse metric (nats/tok
 5. "Quote the exact Run 2 plan (architecture choice, step count, lambda, pulse bar, and cost
    within the remaining ~$24.50) before launching."
 
-The plan as quoted to the owner (09:10 Central; waiting for the go-ahead, nothing built yet):
+The plan as quoted to the owner (09:10 Central):
 
 - Tokenizer, both arms: the 12-level schedule 1-2-3-4-6-8-12-16-24-32-32-32, 4,096 codes per
   level, the 2-layer region encoder, the 1-layer decoder. One change from the 12-level baseline
@@ -233,6 +241,104 @@ building (each is my choice; both arms share all of them):
   flags `--prefix-embeddings --rate-weight --rate-start --rate-full` on
   `scripts/train_tokenizer.py`. Jobs `rate-pulse-0` (lambda 0, plus the baseline probe) and
   `rate-pulse-p` (lambda 0.08).
+
+### Run 2 result (2026-12-14): inconclusive by the bar; the encoder itself made the codes dearer
+
+Jobs, both on-demand g6e.xlarge in us-east-1c, both exit 0 and self-terminated: `rate-pulse-0`
+(i-0e5a7dbfc01103de6) 14:13 to 17:01 Central, 2.80 h, about $5.20; `rate-pulse-p`
+(i-07218c9a670a0d429) 14:15 to 16:24 Central, 2.15 h, about $4.00. Run 2 about $9.30 with
+shutdown minutes; the direction $14.80 of its $30 box. The penalty arm's 40-step preflight
+passed; neither arm hit a deadline or the in-run stop; all three probes finished 12,207 steps.
+Speed 55k to 61k tokens a second for the tokenizers, peak 27.3 of 46 GB. Results:
+`runs/rate-pulse-0/{tok,ceiling,probe-arm,probe-base}`, `runs/rate-pulse-p/{tok,ceiling,probe-arm}`.
+
+Tokenizer stage (step 9,000; held-out pretraining pairs; benchmark = the 1,500 answers):
+
+| | lambda 0 | lambda 0.08 |
+|---|---|---|
+| held-out tokens rebuilt | 99.69% | 99.71% |
+| benchmark tokens rebuilt / capitalized / numbers | 99.17% / 98.8% / 100% | 99.17% / 98.8% / 100% |
+| benchmark answers word for word | 62.1% | 61.7% |
+| level 1 to 4 codes in use (held out) | 53% | 51% |
+| prior's cost on the hard codes, nats per token | 25.67 | 23.44 (-8.7%) |
+| of which levels 1 to 4 / 5 to 7 / 8 to 12 | 2.11 / 4.91 / 18.65 | 2.09 / 4.75 / 16.60 |
+| soft rate | 32.18 | 31.15 (-3.2%) |
+| soft assignment's mass on the hard code | 0.48 | 0.49 |
+
+The two arms matched until the penalty started (step 3,000: accuracy 98.84% both, prior 28.62
+against 28.75, so run-to-run noise is about half a percent). The current tokenizer decoded from
+its first 12 levels rebuilds 99.45% of benchmark tokens and 52% of answers (`ceil12`).
+
+Probes (8 layers by 576, 50M tokens each, true codes fed in, 1,000 held-out pretraining pairs,
+236,933 tokens; nats per text token; intervals are paired bootstraps over the same examples):
+
+| levels | `fine-15lv` | lambda 0 | lambda 0.08 | penalty against lambda 0 | lambda 0 against `fine-15lv` |
+|---|---|---|---|---|---|
+| all 12 | 16.10 | 22.26 | 20.87 | -6.2% [-6.4, -6.1] | +38.2% [+37.9, +38.5] |
+| 1 to 4 | 1.99 | 2.14 | 2.10 | -2.2% [-2.3, -2.0] | +7.7% [+7.3, +8.1] |
+| 5 to 7 | 4.01 | 4.77 | 4.62 | -3.2% [-3.4, -3.1] | +19.2% [+18.8, +19.6] |
+| 1 to 7 | 6.00 | 6.92 | 6.72 | -2.9% [-3.0, -2.8] | +15.4% [+15.0, +15.7] |
+| 8 to 12 | 10.11 | 15.34 | 14.15 | -7.8% [-7.9, -7.6] | +51.8% [+51.4, +52.1] |
+| 1 to 10 (rule 2's sentence) | 11.11 | 14.12 | 13.52 | -4.2% [-4.3, -4.1] | +27.1% [+26.7, +27.5] |
+
+By level the penalty saves 0.3% on level 1, 2% to 4% on levels 2 to 9 and 9% to 11% on levels
+10 to 12. These numbers are not comparable to 8.18 or 5.82 (the 30-layer 1B model on benchmark
+answers); the `fine-15lv` column is the like-for-like baseline.
+
+Against the bar as quoted:
+
+- 5% fewer nats in total: met (6.2%).
+- 5% fewer on levels 1 to 7: not met (2.9%, inside the 2% to 5% band I called inconclusive).
+- Within 0.3 points of the lambda 0 arm on benchmark tokens: met (no difference).
+- 99.3% of benchmark tokens: not met by either arm (99.17%), so this is the 9,000-step length
+  and not the penalty.
+- Level 1 to 4 codes in use at 25% or more: met (51%).
+- Hard-code cross-entropy falling with the soft rate: met, and it fell more than the soft rate
+  (8.7% against 3.2%), so the encoder did not game the soft assignment. The probe, which never
+  saw the prior, confirms it with the same pattern by level.
+
+Verdict: inconclusive by the bar. In words: the penalty does what it was built to do, for free,
+but it mostly removes unpredictable detail from the last three levels; the coarse codes that
+carry what the answer says are barely easier to guess.
+
+What the baseline probe adds. The owner's worry ("the encoder is packing more entropy into
+levels 1-4") is borne out and is wider than levels 1 to 4: the encoder tokenizer's codes cost
+the probe 38% more than the current tokenizer's (22.26 against 16.10), 8% more on levels 1 to
+4 and 52% more on levels 8 to 12. The penalty wins back 1.4 of those 6.2 nats, so the penalized
+tokenizer is still 30% dearer than the one we have (20.87 against 16.10) while rebuilding
+slightly fewer tokens (99.17% against 99.45%) and more whole answers (62% against 52%). Three
+things differ between the baseline and the arms and this run cannot separate them: the encoder;
+tokenizer training (9,000 steps on pretraining answers against 18,360 on the tokenizer set);
+and the baseline probe trains on all 15 of its tokenizer's levels and is scored on the first
+12 (as the main model is), where the arm probes train on 12. The last one works against the
+baseline, so it does not explain the gap.
+
+Cross-answer agreement on level 1 (CPU, $0, the saved benchmark answers, all 1,500 questions,
+with `fine-15lv` rerun on the same 1,500 because the recorded +13.1 was on 300 of them): two
+AR seeds answering the same question share 15.1% of codes on `fine-15lv`, 14.3% on the lambda
+0 tokenizer and 14.6% on the penalty one; chance on different questions is 0.3%, 0.6% and
+0.9%, so +14.8, +13.7 and +13.7 points. Neither the encoder nor the penalty made the coarse
+codes more of a shared gist; if anything slightly less. Inside the first region alone the two
+seeds agree less than before (33% and 32% against 43%).
+
+Diagnosis for rule 2 (bug, variance or dead end):
+
+- Not a bug: the in-training prior and an independently trained probe agree on size and on
+  which levels moved; the arms were identical until the penalty turned on.
+- Not scoring variance: the paired intervals are a few tenths of a point wide. Training
+  variance is not measured (one tokenizer and one probe per arm); the arms' agreement before
+  step 3,000 puts it near half a percent.
+- As a route to codes cheaper than today's: a dead end in this form. The mechanism is real but
+  about five times too small to pay back what the encoder cost, and it lands on the fine levels,
+  not on levels 1 to 7 where the rule 2 sentence was aimed. A larger weight has room (the
+  penalty cost no reconstruction at 0.08) but would be a third run, which the box does not have.
+
+Not run, and not owed unless the owner reopens the direction: a higher weight; a penalty on a
+tokenizer without the encoder; a probe on `gen-12lv`'s tokenizer (the same schedule with no
+encoder, which would isolate the encoder's cost); any full-length tokenizer or generator; the
+six benchmark metrics (no answer-generating model was trained in this direction). Recommendation:
+close the direction and record the screen and this test as ablations in the paper. Asked of the
+owner 17:20 Central 2026-12-14.
 
 ### Step 2: the owner's first settings (superseded where Run 2 above differs)
 
