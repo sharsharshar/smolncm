@@ -1,4 +1,4 @@
-# Status (updated 2026-12-13)
+# Status (updated 2026-12-14)
 
 ## Standing rules from the owner (2026-12-08): read these every session
 
@@ -26,9 +26,119 @@ There are two rules; the owner confirmed on 2026-12-09 that "three" was a typo.
   perplexity 25.7, doubled words 4.8%, judge against the AR 0.23 (plain 0.242, 46.5, 5.9%,
   0.19; AR 0.298). Main table with parameters and FLOPs: "Phase 4 result" below.
 - Still paused by the directive and not asked for since: teacher variants, rollout plus
-  distillation, 10B pretraining. Owed: the AR's perplexity in the main table.
-- What to run next: nothing until the owner names a direction. Standing rules 1 and 2 apply to
-  whatever comes next.
+  distillation, 10B pretraining.
+- Correction (2026-12-14): the AR's perplexity was listed here as owed. It is not: the corrected
+  1B AR answers were scored on 2026-12-02 (7.1 seed 0, 7.2 seed 1; "Read this first" section).
+  The phase 4 table's "not rescored here" cell is 7.1.
+- 2026-12-14: the owner asked for a check of the tokenizer side ("lets check this out"). Done on
+  CPU, $0, no training; result in the next section. It supports "the codes are much harder to
+  predict than the text" and does not show that a different tokenizer would close the gap.
+- What to run next: nothing until the owner names a direction. A tokenizer change is a design
+  choice and the owner's to describe. Standing rules 1 and 2 apply to whatever comes next.
+
+## Tokenizer-side check (`scripts/code_swap.py`, 03:42 to 04:13 Central 2026-12-14, CPU, $0)
+
+Owner, 2026-12-14, quoting my note that every experiment kept the tokenizer's codes fixed and
+that the codes were trained only to rebuild text: "lets check this out". Rule 2 sentence, as put
+to the owner first: "This targets codes that are hard to predict for reasons that do not change
+the text; we will know it has a pulse if swapping the generator's own picks in at one level,
+with true codes elsewhere, changes far fewer tokens than codes." No training, so no eye test yet.
+
+What ran: the plain 1B NCM (`gen-sft-big`), 12 levels, teacher-forced on the reference's own
+canvas at its true size, on every fifth question of the benchmark's 1,500 (300 questions, 69,303
+answer tokens); four one-thread processes in the session container, no instance. Per level: code
+errors, cross-entropy in nats per answer token, and the swap test (the generator's picks at one
+level, true codes at the other eleven, decoded and compared with the all-true decode), with a
+random other code and the true code's nearest codebook neighbour at the same wrong positions as
+controls. Each answer is also scored under the 1B AR, SFT seed 1 (answer plus end token).
+Test first: `tests/test_code_swap.py` failed on import, then 3 passed; full suite 169 passed,
+1 skipped.
+
+| what is predicted | nats per answer token [95%, questions resampled] |
+|---|---|
+| NCM, all 12 levels of codes | 8.18 [8.03, 8.32] |
+| NCM, levels 1 to 4 (10 codes per region) | 1.44 [1.42, 1.46] |
+| NCM, levels 5 to 7 | 2.34 [2.29, 2.39] |
+| NCM, levels 8 to 10 | 2.04 [1.97, 2.11] |
+| NCM, levels 11 and 12 | 2.36 [2.33, 2.40] |
+| NCM, length guess (level 0) | 0.01 |
+| AR, the whole answer and its end token | 1.46 [1.39, 1.54] |
+
+| level | per region | codes wrong | true code in top 5 | wrong pick among the 8 nearest codes | nats per token | tokens changed: generator's picks | random codes | nearest code | of tokens under a wrong code, changed: generator / random |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 1 | 85.0% | 38.9% | 13.4% | 0.14 | 0.3% | 0.2% | 0.0% | 0.3% / 0.2% |
+| 2 | 2 | 83.4% | 32.5% | 10.8% | 0.32 | 0.1% | 0.1% | 0.0% | 0.1% / 0.1% |
+| 3 | 3 | 80.4% | 38.6% | 12.1% | 0.45 | 0.1% | 0.1% | 0.0% | 0.1% / 0.1% |
+| 4 | 4 | 76.3% | 46.9% | 13.5% | 0.53 | 0.1% | 0.1% | 0.0% | 0.1% / 0.1% |
+| 5 | 6 | 68.0% | 58.3% | 14.1% | 0.67 | 0.2% | 0.2% | 0.1% | 0.2% / 0.2% |
+| 6 | 8 | 61.9% | 67.6% | 12.2% | 0.76 | 0.2% | 0.2% | 0.1% | 0.3% / 0.3% |
+| 7 | 12 | 53.5% | 77.1% | 12.7% | 0.91 | 0.3% | 0.4% | 0.2% | 0.5% / 0.6% |
+| 8 | 16 | 31.0% | 92.3% | 23.8% | 0.62 | 0.7% | 1.0% | 0.4% | 2.0% / 2.9% |
+| 9 | 24 | 32.0% | 90.5% | 24.5% | 0.97 | 0.9% | 1.3% | 0.6% | 2.3% / 3.6% |
+| 10 | 32 | 12.8% | 97.7% | 46.5% | 0.45 | 1.5% | 7.5% | 0.7% | 11.2% / 54.8% |
+| 11 | 32 | 30.0% | 94.7% | 33.3% | 1.03 | 2.6% | 10.9% | 1.6% | 8.3% / 34.5% |
+| 12 | 32 | 38.8% | 91.7% | 19.1% | 1.33 | 1.1% | 5.1% | 0.8% | 2.8% / 12.7% |
+
+Letting the later levels be encoded again around the swapped code gives the same picture
+(level 11: 2.6% both ways; random 10.3% against 10.9%), so they do not absorb a fine mistake.
+
+In words:
+- The codes cost 5.6 times what the words cost: 8.18 nats per answer token for the generator
+  against 1.46 for the AR on the same answers. The codes are computed from the words, so none of
+  the extra is uncertainty about the answer; it is the price of how the codes are built and
+  predicted.
+- The outline alone (levels 1 to 4) costs what the AR pays for the whole answer: 1.44 against
+  1.46 (difference -0.02 [-0.08, +0.04]; on 59% of questions the outline alone costs more). The
+  outline is a function of the text, so a model that predicts the text as well as the AR does
+  gets the outline at no extra cost.
+- Levels 11 and 12 take 2.36 nats per token, 29% of the total and 1.6 times the AR's whole cost,
+  and their mistakes are near misses: 30% and 39% of codes wrong, 8% and 3% of the tokens under
+  a wrong code changed, close to the smallest possible mistake (5% and 2%) and far from a
+  random code (35% and 13%). Levels 13 to 15, trained but not run, are not in these figures.
+- The bar as I wrote it is met at every level, and for levels 1 to 9 that means nothing: with
+  the true fine codes in place even random codes there change under 1.5% of tokens, because the
+  words sit in levels 10 to 12 and a coarse code is a small smooth shift of the canvas. The
+  test only speaks for levels 10 to 12. For the coarse levels the `gap-diag` oracle table is
+  the right test and says the opposite: each true coarse level changes the answer (ROUGE-L
+  0.255, 0.296, 0.351, 0.419, 0.494 for 0 to 4 true levels). So "the generator's code mistakes
+  do not change the text" holds for levels 11 and 12 and not for the levels that decide content.
+- At the coarse levels the mistakes are not near misses either: 11% to 14% of wrong picks at
+  levels 1 to 7 are among the true code's 8 nearest (chance 0.2%), against 47% at level 10.
+
+Two readings from files already on hand (free):
+
+- Knowing half a level barely helps with the other half. Validation loss per code of the
+  two-step model `gen-2step-span`, first half / second half (which sees the first half's true
+  codes), against the plain model's one pass: level 8 0.973 / 0.825 (plain 1.011), level 9
+  1.096 / 0.946 (1.155), level 10 0.394 / 0.363 (0.404), level 11 0.892 / 0.849 (0.905),
+  level 12 1.178 / 1.148 (1.183). The second half is 18%, 18%, 10%, 6% and 3% easier. So at the
+  fine levels most of the cost is not that positions are picked without seeing each other. This
+  is about likelihood on the small fixed validation set, not about doubled words.
+- Coarse codes are not a stable gist (300 questions, saved answers encoded again, codes compared
+  over the regions both answers have). Share of equal codes at levels 1 / 2 / 4 / 8: reference
+  and AR seed 1 8.5% / 3.7% / 2.9% / 3.8%; AR seed 0 and seed 1 13.8% / 8.0% / 6.7% / 7.6%;
+  reference and plain NCM 7.8% / 3.5% / 2.6% / 3.4%; AR seed 1 and distilled NCM 14.1% / 8.3% /
+  6.6% / 7.5%; different questions 0.7% / 0.4% / 0.2% / 0.8%. In the first region alone:
+  reference and AR 26.3% / 15.5% / 13.7% / 13.9%, the two AR seeds 42.0% / 31.0% / 28.7% / 28.9%.
+  After the first region two answers drift apart by a few tokens and their windows hold
+  different words. The tokenizer quantizes the token embedding table directly (no context), so a
+  level-1 code is the nearest of 4,096 centres to the average of 32 word vectors: a fingerprint
+  of the words in a fixed window more than a summary of meaning.
+
+Verdict. Supported: the code targets are much harder to predict than the text they encode, the
+excess is not information about the answer, 29% of it sits in levels 11 and 12 where mistakes
+barely change words, and the coarse codes are tied to exact wording and position. Not supported:
+that coarse mistakes are harmless. Not shown: that a different tokenizer closes the gap; the two
+tokenizer changes tried so far did little (`gen-12lv`) or failed their gate (`gen-gtop`). What
+the check leaves behind is a low-variance number, nats per answer token by level, that a
+tokenizer variant can be judged by at small scale before a full retrain (about $55 for the
+schedule retrain, over the $20 ask line).
+
+Limits: 300 questions, one model (plain, seed 0), teacher forcing (true canvas, true length);
+the generator's sum covers the padded tail of the last region where the AR pays one end token;
+the two-step losses come from the small fixed validation batches; the agreement table depends
+on re-tokenizing saved answer text. Rows and scripts for the two side readings are in the
+session scratchpad only (`tokcheck/`), not in the bucket.
 
 ## The 2026-12-08 directive: gated plan, strictly in order
 
@@ -574,7 +684,7 @@ large-batch SFT, 12 NCM levels; parameters and FLOPs from the accounting section
 
 | model | parameters to run it | FLOPs per answer token | ROUGE-L [95%] | BERTScore | doubled words | GPT-2 large perplexity | judge: NCM preferred against the AR | hits the 512 limit |
 |---|---|---|---|---|---|---|---|---|
-| AR, SmolLM2-135M shape | 135M | 1.0x | 0.298 [0.289, 0.306] | 0.28 | 1.1% | not rescored here | | 8% |
+| AR, SmolLM2-135M shape | 135M | 1.0x | 0.298 [0.289, 0.306] | 0.28 | 1.1% | 7.1 (scored 2026-12-02, not rescored here) | | 8% |
 | NCM, plain | 263.7M (generator 170.1M + frozen tokenizer 93.6M) | 4.4x | 0.242 [0.236, 0.249] | 0.10 | 5.9% | 46.5 | 0.19 [0.18, 0.21] | 0% |
 | NCM, distilled from the AR, mean of 2 SFT seeds | 263.7M | 4.4x | 0.257 | 0.14 | 4.8% | 25.7 | 0.23 | 0% |
 
