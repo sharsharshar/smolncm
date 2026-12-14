@@ -36,6 +36,14 @@ def main() -> None:
     parser.add_argument("--encoder-layers", type=int, default=0,
                         help="transformer layers inside each region before quantizing; 0 quantizes bare embeddings")
     parser.add_argument("--decoder-layers", type=int, default=None, help="canvas decoder depth")
+    parser.add_argument("--prefix-embeddings", type=Path, default=None,
+                        help="frozen token embedding table (.pt); with it --data is generator pair data and a code "
+                             "prior trains alongside, reading the prompt and the levels below")
+    parser.add_argument("--rate-weight", type=float, default=0.0,
+                        help="penalize the encoder for codes the prior finds unlikely, per nat per text token")
+    parser.add_argument("--rate-start", type=int, default=3000, help="the rate weight is zero up to this step")
+    parser.add_argument("--rate-full", type=int, default=5000, help="and reaches --rate-weight at this step")
+    parser.add_argument("--rate-batch-share", type=float, default=0.25, help="share of each batch the prior sees")
     parser.add_argument("--prequant-norm", action="store_true", help="normalize vectors before quantizing")
     parser.add_argument("--untie-output", action="store_true", help="separate output layer for word scores")
     parser.add_argument("--level-filter", action="store_true", help="learned in-region filter after each level")
@@ -74,7 +82,16 @@ def main() -> None:
                      level_filter=args.level_filter, ema_decay=args.ema_decay or config.ema_decay)
     if args.dead_fraction is not None:
         config = replace(config, dead_fraction=args.dead_fraction)
-    metrics = train(config, train_config, args.data, args.out, args.device)
+    if args.prefix_embeddings:
+        from smolncm.tokenizer.prior import PriorConfig
+        from smolncm.tokenizer.train_rate import RateConfig, train_rate
+
+        rate = RateConfig(weight=args.rate_weight, start_step=args.rate_start, full_step=args.rate_full,
+                          batch_share=args.rate_batch_share)
+        metrics = train_rate(config, PriorConfig(), train_config, rate, args.data, args.prefix_embeddings, args.out,
+                             args.device)
+    else:
+        metrics = train(config, train_config, args.data, args.out, args.device)
     print("final:", metrics)
 
 

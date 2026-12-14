@@ -211,6 +211,29 @@ The plan as quoted to the owner (09:10 Central; waiting for the go-ahead, nothin
   hour caps 5 and 4, so $16.75 at most. With the screen that is $17 expected and $22.25 at most
   for the direction, inside the $30 box.
 
+Owner, 2026-12-14: "Build and launch Run 2". Built as quoted, with these details settled while
+building (each is my choice; both arms share all of them):
+
+- The prior's trunk runs once per level, so it reads the causal encoder's last 32 states, not
+  all 256 prompt tokens (the encoder still reads 256). With one-region answers a batch holds
+  1,024 rows, and 256 prompt states per row per level would have cost several times the
+  tokenizer itself.
+- The soft assignment's temperature is steered per level so that half its mass sits on the hard
+  code (2% a step). A temperature tied to the nearest-code distance, as I first described it,
+  would have left the mass spread over thousands of codes in 384 dimensions, which is the
+  gaming the owner warned about.
+- In-run stop for the penalty arm only: held-out accuracy more than 1 point under its own value
+  at step 3,000, or under 25% of level 1 to 4 codes in use on held-out text. The 99.3% benchmark
+  line is judged at the end. A stopped arm gets no probe.
+- The prior and the tokenizer have separate optimizers and gradient clips, so with weight 0 the
+  tokenizer's updates are what they would be without a prior.
+- Held-out pretraining pairs: median prompt 37 tokens, 33% empty (not the 10% in the owner's
+  note), 1.5% padding in the answers.
+- Code: `smolncm/tokenizer/prior.py`, `smolncm/tokenizer/train_rate.py`, `scripts/probe_nats.py`,
+  flags `--prefix-embeddings --rate-weight --rate-start --rate-full` on
+  `scripts/train_tokenizer.py`. Jobs `rate-pulse-0` (lambda 0, plus the baseline probe) and
+  `rate-pulse-p` (lambda 0.08).
+
 ### Step 2: the owner's first settings (superseded where Run 2 above differs)
 
 Owner, 2026-12-14, on the encoder survivor of step 1:

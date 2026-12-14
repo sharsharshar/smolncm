@@ -95,18 +95,23 @@ def swap_counts(tokenizer, answer: Tensor, ids, level: int, picks: Tensor, level
 
 
 @torch.no_grad()
-def question_counts(model, tokenizer, prompt: list[int], reference: list[int], levels: int,
-                    rng: np.random.Generator) -> tuple[list[LevelCounts], float]:
-    """One question: per-level counts, and the cross-entropy of the length guess (level 0)."""
-    config = model.config
-    device = next(model.parameters()).device
+def reference_batch(config, prompt: list[int], reference: list[int], device) -> GeneratorBatch:
+    """One question and its reference answer on a canvas of the answer's true size."""
     regions = max(1, -(-len(reference) // config.region_size))
     answer = torch.full((1, regions * config.region_size), config.pad_id, dtype=torch.long, device=device)
     answer[0, : len(reference)] = torch.tensor(reference, device=device)
-    real = torch.arange(answer.shape[1], device=device)[None] < len(reference)
     size = torch.tensor([regions], device=device)
-    batch = GeneratorBatch(torch.tensor([prompt], dtype=torch.long, device=device), torch.tensor([len(prompt)], device=device),
-                           answer, size, size, torch.ones(1, dtype=torch.bool, device=device))
+    return GeneratorBatch(torch.tensor([prompt], dtype=torch.long, device=device), torch.tensor([len(prompt)], device=device),
+                          answer, size, size, torch.ones(1, dtype=torch.bool, device=device))
+
+
+def question_counts(model, tokenizer, prompt: list[int], reference: list[int], levels: int,
+                    rng: np.random.Generator) -> tuple[list[LevelCounts], float]:
+    """One question: per-level counts, and the cross-entropy of the length guess (level 0)."""
+    device = next(model.parameters()).device
+    batch = reference_batch(model.config, prompt, reference, device)
+    answer = batch.answer
+    real = torch.arange(answer.shape[1], device=device)[None] < len(reference)
     output, inputs = teacher_forward(model, tokenizer, batch, corrupt=False)
     ids = tokenizer.encode(answer)
     base = tokenizer.decode(ids[:levels]).argmax(dim=-1)  # once: the decoder pass is most of the cost

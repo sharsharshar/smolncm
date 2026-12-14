@@ -10,7 +10,7 @@ from torch import Tensor, nn
 from smolncm.tokenizer.config import TokenizerConfig
 from smolncm.tokenizer.decoder import CanvasDecoder
 from smolncm.tokenizer.encoder import RegionEncoder
-from smolncm.tokenizer.quantizer import MultiscaleQuantizer
+from smolncm.tokenizer.quantizer import Encoding, MultiscaleQuantizer
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,8 @@ class TokenizerOutput:
     logits: Tensor  # (B, L, vocab)
     ids: tuple[Tensor, ...]  # code IDs per level, (B, n_k)
     cutoffs: Tensor  # (B,) number of levels the decoder saw for each example
+    z: Tensor  # (B, L, d) what the quantizer saw, with gradients; the rate term reads it
+    encoding: Encoding
 
 
 class NCMTokenizer(nn.Module):
@@ -87,6 +89,8 @@ class NCMTokenizer(nn.Module):
             logits=logits,
             ids=encoding.ids,
             cutoffs=cutoffs,
+            z=z,
+            encoding=encoding,
         )
 
     @torch.no_grad()

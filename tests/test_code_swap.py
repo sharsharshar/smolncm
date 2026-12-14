@@ -68,3 +68,24 @@ def test_question_counts_grades_every_position_of_every_level(tiny_config):
         for kind in ("model", "random", "nearest"):
             assert 0 <= row.swaps[kind]["harmless"] <= row.swaps[kind]["wrong_real"] <= row.wrong
             assert row.swaps[kind]["wrong"] == row.wrong  # controls sit on the model's wrong positions
+
+
+def test_probe_nats_adds_up_by_level_and_group(tiny_config, tiny_generator_config):
+    from scripts.probe_nats import probe_row, summarize
+
+    tokenizer = tiny_tokenizer(tiny_config)
+    torch.manual_seed(1)
+    model = NCMGenerator(tiny_generator_config).eval()
+    rows = []
+    for seed in range(6):
+        reference = padded_answers(tiny_config, batch=1, regions=2, seed=seed)[0]
+        reference = reference[reference != tiny_config.pad_id].tolist()
+        rows.append(probe_row(model, tokenizer, [3, 4, 5], reference, levels=4))
+        assert rows[-1]["tokens"] == len(reference) and all(n > 0 for n in rows[-1]["nll"])
+        assert all(0 <= w <= p for w, p in zip(rows[-1]["wrong"], rows[-1]["positions"]))
+    summary = summarize(rows, resamples=200)
+    total = sum(sum(r["nll"]) for r in rows) / sum(r["tokens"] for r in rows)
+    assert abs(summary["all"]["nats_per_token"] - total) < 1e-9
+    assert abs(sum(level["nats_per_token"] for level in summary["by_level"]) - total) < 1e-9
+    assert abs(summary["levels_1_4"]["nats_per_token"] - total) < 1e-9  # four levels: all in the first group
+    assert summary["all"]["low"] <= total <= summary["all"]["high"]

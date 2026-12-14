@@ -125,6 +125,16 @@ class PairDataset:
         start, end = runs[int(rng.integers(len(runs)))]
         return _gather(group, np.sort(rows[start:end]), pad_id)
 
+    def sample_canvas(self, tokens_per_batch: int, pad_id: int, rng: np.random.Generator) -> PairBatch:
+        """A random batch holding tokens_per_batch canvas tokens; prompts ride along uncounted.
+
+        For tokenizer training, whose cost and step size are set by the canvas alone.
+        """
+        share = np.array([g.canvas.size for g in self.groups], dtype=np.float64)
+        group = self.groups[int(rng.choice(len(self.groups), p=share / share.sum()))]
+        batch = max(1, tokens_per_batch // group.canvas.shape[1])
+        return _gather(group, np.sort(rng.integers(0, len(group.canvas), size=batch)), pad_id)
+
     def fixed_batches(self, tokens_per_batch: int, pad_id: int) -> list[PairBatch]:
         """The first rows of each region count (from the first part holding it), for evaluation."""
         seen, batches = set(), []

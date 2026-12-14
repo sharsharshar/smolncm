@@ -89,6 +89,7 @@ tokenizer (each needs a retrain, run small):
 - stopping at 10 levels (the tokenizer screen, "greenlight step 1"): the schedule ends at its first 32, so 108 positions per region instead of 172. tried with the 4-layer decoder, and with a small 11th level at 32 that only has 256 codes
 - what gets quantized: **the bare token embeddings** / a 2-layer encoder that only looks inside its own 32-token region runs first, so the same word can get a different code depending on its neighbors (regions still don't see each other, BLANK and MORE need that)
 - codebook size per level: **4096 everywhere** / a small last level (256)
+- rate penalty ("build and launch run 2"): **off** / a small prior guesses each level's codes from the text before the answer plus the levels below ("which doesn't match what the generator actually pays" otherwise), and the encoder gets penalized for codes the prior finds unlikely. soft assignment for the penalty, hard codes for rebuilding the text. weight 0.08 per text token, off until step 3,000
 - how the words get written ("maybe try 1"): **all tokens at once from the finished canvas** / a small left-to-right decoder (4 layers, plus 1 that reads the whole canvas once) writes them one at a time from the canvas after level k, trained on the frozen tokenizer's canvases cut at a random level. costs speed, so k and the decoder's size are the things to sweep
 - nested dropout share: **50%**
 - dead-code threshold and restart rule: **weighted** / split the busiest
