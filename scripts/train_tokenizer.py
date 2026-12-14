@@ -31,6 +31,11 @@ def main() -> None:
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--schedule", default=None, help="codes per region at each level, e.g. 1,2,4,8,16,32")
     parser.add_argument("--codebook-size", type=int, default=None, help="entries in every level's codebook")
+    parser.add_argument("--codebook-sizes", default=None,
+                        help="entries per level, one number per schedule entry, e.g. 4096,4096,256")
+    parser.add_argument("--encoder-layers", type=int, default=0,
+                        help="transformer layers inside each region before quantizing; 0 quantizes bare embeddings")
+    parser.add_argument("--decoder-layers", type=int, default=None, help="canvas decoder depth")
     parser.add_argument("--prequant-norm", action="store_true", help="normalize vectors before quantizing")
     parser.add_argument("--untie-output", action="store_true", help="separate output layer for word scores")
     parser.add_argument("--level-filter", action="store_true", help="learned in-region filter after each level")
@@ -61,6 +66,10 @@ def main() -> None:
         config = replace(config, schedule=schedule, codebook_sizes=(config.codebook_sizes[0],) * len(schedule))
     if args.codebook_size:
         config = replace(config, codebook_sizes=(args.codebook_size,) * config.num_levels)
+    if args.codebook_sizes:
+        config = replace(config, codebook_sizes=tuple(int(n) for n in args.codebook_sizes.split(",")))
+    config = replace(config, encoder_layers=args.encoder_layers,
+                     decoder_layers=args.decoder_layers or config.decoder_layers)
     config = replace(config, prequant_norm=args.prequant_norm, tie_output=not args.untie_output,
                      level_filter=args.level_filter, ema_decay=args.ema_decay or config.ema_decay)
     if args.dead_fraction is not None:

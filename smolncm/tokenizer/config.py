@@ -40,6 +40,9 @@ class TokenizerConfig:
     # instead of average and copy. Schedule entries then need not divide region_size, so
     # resolution can grow in small steps (8 -> 12 -> 16) rather than doubling.
     interpolate: bool = False
+    # Transformer layers run inside each region before quantizing. 0 quantizes the bare
+    # token embeddings, which is what every checkpoint before 2026-12-14 does.
+    encoder_layers: int = 0
 
     def __post_init__(self) -> None:
         _validate(self)
@@ -88,5 +91,7 @@ def _validate(config: TokenizerConfig) -> None:
         raise ValueError(f"nested_dropout_p must be in [0, 1], got {config.nested_dropout_p}")
     if not 0.0 < config.ema_decay < 1.0:
         raise ValueError(f"ema_decay must be in (0, 1), got {config.ema_decay}")
+    if config.encoder_layers < 0:
+        raise ValueError(f"encoder_layers must not be negative, got {config.encoder_layers}")
     if config.max_regions < 1 or config.restart_every < 1:
         raise ValueError("max_regions and restart_every must be at least 1")

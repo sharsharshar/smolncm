@@ -86,6 +86,9 @@ tokenizer (each needs a retrain, run small):
 - region size: 16 / **32** / 64
 - schedule: **1-2-3-4-6-8-12-16-24-32 + 5 more at 32** / the same + 2 more at 32 (12 levels, tokenizer and generator retrained) / 1-2-4-6-8-10-13-16-19-23-27-32 (gentler top: the ncm repo's lm1b schedule scaled to 32-token regions, 12 levels, one level at 32, tokenizer and generator retrained) / 1-2-8-32 + 5 more at 32 / 1-2-8-32 / finer (20 levels)
 - decoder depth: **1** / 4 layers
+- stopping at 10 levels (the tokenizer screen, "greenlight step 1"): the schedule ends at its first 32, so 108 positions per region instead of 172. tried with the 4-layer decoder, and with a small 11th level at 32 that only has 256 codes
+- what gets quantized: **the bare token embeddings** / a 2-layer encoder that only looks inside its own 32-token region runs first, so the same word can get a different code depending on its neighbors (regions still don't see each other, BLANK and MORE need that)
+- codebook size per level: **4096 everywhere** / a small last level (256)
 - how the words get written ("maybe try 1"): **all tokens at once from the finished canvas** / a small left-to-right decoder (4 layers, plus 1 that reads the whole canvas once) writes them one at a time from the canvas after level k, trained on the frozen tokenizer's canvases cut at a random level. costs speed, so k and the decoder's size are the things to sweep
 - nested dropout share: **50%**
 - dead-code threshold and restart rule: **weighted** / split the busiest

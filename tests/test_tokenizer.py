@@ -252,3 +252,77 @@ def test_interpolating_tokenizer_keeps_regions_independent_and_learns(tiny_confi
     for level, positions in enumerate(FINE_STEPS):
         assert torch.equal(full[level][:, : 3 * positions], first_three[level]), f"level {level + 1}"
     assert (tokenizer.decode(full).argmax(-1) == tokens).float().mean() > 0.9
+
+
+def _encoder_config(tiny_config, **overrides):
+    return _fixed_config(tiny_config, encoder_layers=2, **overrides)
+
+
+def test_default_tokenizer_has_no_encoder(tiny_config):
+    # Checkpoints trained before the encoder existed must load with strict key matching.
+    assert tiny_config.encoder_layers == 0
+    assert not any(key.startswith("encoder") for key in NCMTokenizer(tiny_config).state_dict())
+
+
+def test_encoder_gives_a_token_a_vector_that_depends_on_its_region(tiny_config):
+    config = _encoder_config(tiny_config)
+    torch.manual_seed(0)
+    tokenizer = NCMTokenizer(config).eval()
+    tokens = padded_answers(config, batch=4, regions=2, seed=1)
+    changed = tokens.clone()
+    changed[:, 1] = (changed[:, 1] % (config.vocab_size - 1)) + 1  # a different, non-pad neighbour
+    before, after = tokenizer.embed(tokens), tokenizer.embed(changed)
+    # Same token at position 0, different neighbour: the encoder is what makes the code
+    # targets a function of context rather than a fixed hash of each word.
+    assert not torch.allclose(before[:, 0], after[:, 0], atol=1e-5)
+    # The next region saw no change at all.
+    assert torch.equal(before[:, config.region_size :], after[:, config.region_size :])
+
+
+def test_encoder_keeps_regions_independent(tiny_config):
+    # BLANK and MORE rely on a region's codes not depending on the regions after it.
+    config = _encoder_config(tiny_config)
+    torch.manual_seed(0)
+    tokenizer = NCMTokenizer(config).eval()
+    tokens = padded_answers(config, batch=16, regions=4, seed=1)
+    tokenizer.init_codebooks(tokens)
+    full = tokenizer.encode(tokens)
+    first_three = tokenizer.encode(tokens[:, : 3 * config.region_size])
+    for level, positions in enumerate(config.schedule):
+        assert torch.equal(full[level][:, : 3 * positions], first_three[level]), f"level {level + 1}"
+
+
+def test_encoder_tokenizer_learns_to_reconstruct(tiny_config):
+    torch.manual_seed(0)
+    config = _encoder_config(tiny_config, decoder_layers=2)
+    tokenizer = NCMTokenizer(config)
+    tokens = padded_answers(config, batch=64, regions=2, seed=3)
+    tokenizer.init_codebooks(tokens)
+    optimizer = torch.optim.AdamW(tokenizer.parameters(), lr=3e-3)
+    tokenizer.train()
+    for step in range(300):
+        loss = tokenizer(tokens).loss
+        optimizer.zero_grad()
+        loss.backward()
+        if step == 0:
+            grads = [p.grad for name, p in tokenizer.named_parameters() if name.startswith("encoder")]
+            assert grads and all(g is not None and g.abs().sum() > 0 for g in grads)
+        optimizer.step()
+    tokenizer.eval()
+    predicted = tokenizer.decode(tokenizer.encode(tokens)).argmax(-1)
+    assert (predicted == tokens).float().mean() > 0.9
+
+
+def test_levels_can_have_different_codebook_sizes(tiny_config):
+    from dataclasses import replace
+
+    torch.manual_seed(0)
+    config = replace(tiny_config, schedule=(1, 2, 4, 8, 8), codebook_sizes=(32, 32, 32, 32, 8))
+    tokenizer = NCMTokenizer(config)
+    tokens = padded_answers(config, batch=32, regions=2, seed=3)
+    tokenizer.init_codebooks(tokens)
+    tokenizer.train()
+    tokenizer(tokens).loss.backward()
+    ids = tokenizer.eval().encode(tokens)
+    assert int(ids[-1].max()) < 8 and int(ids[-2].max()) < 32
+    assert tokenizer.decode(ids).shape == (32, 16, config.vocab_size)

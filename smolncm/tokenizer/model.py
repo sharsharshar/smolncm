@@ -9,6 +9,7 @@ from torch import Tensor, nn
 
 from smolncm.tokenizer.config import TokenizerConfig
 from smolncm.tokenizer.decoder import CanvasDecoder
+from smolncm.tokenizer.encoder import RegionEncoder
 from smolncm.tokenizer.quantizer import MultiscaleQuantizer
 
 
@@ -28,6 +29,7 @@ class NCMTokenizer(nn.Module):
         self.config = config
         self.embedding = nn.Embedding(config.vocab_size, config.dim)
         nn.init.normal_(self.embedding.weight, std=0.02)
+        self.encoder = RegionEncoder(config) if config.encoder_layers else None
         self.quantizer = MultiscaleQuantizer(
             dim=config.dim,
             group_sizes=config.group_sizes,
@@ -46,6 +48,8 @@ class NCMTokenizer(nn.Module):
     def embed(self, tokens: Tensor) -> Tensor:
         """Token IDs (B, L) -> the vectors the quantizer sees (B, L, d)."""
         z = self.embedding(tokens)
+        if self.encoder is not None:
+            z = self.encoder(z)
         return z if self.prequant is None else self.prequant(z)
 
     def forward(self, tokens: Tensor, cutoff: int | None = None) -> TokenizerOutput:

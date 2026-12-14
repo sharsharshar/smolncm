@@ -13,7 +13,7 @@ There are two rules; the owner confirmed on 2026-12-09 that "three" was a typo.
    not show a pulse within the box, pause and escalate with a diagnosis (bug, variance or dead
    end) before spending another dollar on variants.
 
-## Where things stand (2026-12-13): nothing is running, nothing is queued
+## Where things stand (2026-12-14): the tokenizer screen is the only thing running
 
 - The 2026-12-08 directive is finished: gates 1 and 3 signed off, gate 2 closed by the owner as
   a negative ablation, phase 4 done (the distilled model holds on a second seed).
@@ -33,8 +33,90 @@ There are two rules; the owner confirmed on 2026-12-09 that "three" was a typo.
 - 2026-12-14: the owner asked for a check of the tokenizer side ("lets check this out"). Done on
   CPU, $0, no training; result in the next section. It supports "the codes are much harder to
   predict than the text" and does not show that a different tokenizer would close the gap.
-- What to run next: nothing until the owner names a direction. A tokenizer change is a design
-  choice and the owner's to describe. Standing rules 1 and 2 apply to whatever comes next.
+- 2026-12-14, later: the owner greenlit a tokenizer direction in two steps (next section). Step 1,
+  a reconstruction screen, is the only thing to run now. Step 2 does not start until step 1's
+  result is recorded.
+
+## Tokenizer direction (owner, 2026-12-14): step 1 greenlit, step 2 decided and waiting
+
+Where it came from. The owner pasted an outside plan with two bets: a structural cleanup (a
+2-layer encoder inside each region, a 4-layer decoder, no levels 11 to 15 or a tiny refinement
+level) and a rate-distortion tokenizer (a prior scores the codes during tokenizer training and
+the tokenizer is penalized for codes the prior finds hard). My assessment, which the owner
+accepted: the plan's arithmetic is right; `causal-dec` is evidence against "a deeper decoder
+recovers 10 levels" (it rebuilt 90.3% of words from true 10-level canvases); a prior that sees
+only level 1 would reward frequent codes rather than predictable ones; the penalty can only
+change the codes if something trainable sits between the words and the quantizer, so the encoder
+has to come first; and any gain has to be judged like for like, on nats per answer token over
+levels 1 to 10 at 99.5% or better reconstruction. So the order is a cheap reconstruction screen
+first, the rate penalty second.
+
+Rule 1: the 2026-12-08 eye test stands (the best model is unchanged). Rule 2 sentence for the
+whole direction: "This targets code stacks that are hard to predict for reasons unrelated to
+the answer; we will know it has a pulse if nats per answer token on levels 1 to 10 fall while
+at least 99.5% of tokens are still rebuilt." Rule 2's cap is 2 runs or $30 for the direction:
+the screen is run 1 (about $7), so step 2 gets a cost quote before it launches and the owner's
+word if the two together would pass $30.
+
+Owner, 2026-12-14: "Greenlight Step 1 (the ~$3-$5 tokenizer-only reconstruction screen). Keep
+the 2026-12-08 eye test and your Rule-2 sentence on record. One note on the handoff: pass the
+best encoder-equipped survivor into Step 2 even if a no-encoder variant edges it out slightly on
+raw reconstruction, since Step 2 needs the encoder's degrees of freedom."
+
+### Step 1: reconstruction screen (`tok-screen`)
+
+Question: can a tokenizer that stops at 10 levels (schedule 1-2-3-4-6-8-12-16-24-32, 108
+positions per region instead of 172, about 2.8x the AR's FLOPs per answer token instead of 4.4x)
+rebuild text as well as the 12-level recipe? Four variants, each 6,000 steps of 32,768 tokens
+with `gen-12lv`'s recipe, one after another on one on-demand g6e.xlarge:
+
+| Variant | Levels | Decoder layers | Region encoder | Last level |
+|---|---|---|---|---|
+| `enc` (the one step 2 needs) | 10 | 4 | 2 layers | 4,096 codes |
+| `dec4` | 10 | 4 | none | 4,096 codes |
+| `enc-fine256` | 11 | 4 | 2 layers | 256 codes at 32 positions |
+| `base` (control, runs last) | 10 | 1 | none | 4,096 codes |
+
+The check: each variant's held-out token accuracy at steps 3,000 and 6,000 beside the two
+tokenizers already trained with this recipe (`gen-12lv`, three levels at 32: 97.30% and 98.92%,
+ending at 99.51% held out and 99.80% of benchmark tokens; `gen-gtop`, one level at 32 and a
+1-layer decoder: 90.93% and 94.08%, ending at 96.20% and 98.42%), plus each variant's ceiling on
+the 1,500 benchmark answers. Even the good tokenizer is under 99.5% this early, so the screen
+reads "at or above `gen-12lv`'s curve at equal steps", and the 99.5% gate applies to the fully
+trained survivor.
+
+My choices, flagged: the encoder is 2 pre-norm transformer layers, 384 wide, 6 heads, with a
+position embedding per slot of the 32-token region, no dropout (the codes are targets and
+should be the same function of the text in training and evaluation), and attention that never
+leaves a region (`smolncm/tokenizer/encoder.py`). The `base` control is my addition (about $1):
+without it the 4-layer decoder's effect is confounded with the schedule. The owner's own earlier
+reason for one decoder layer is in DESIGN.md ("if the decoder is too powerful it'll start
+learning the word relations more than actually picking what a word should be"); if a 4-layer
+variant wins, the next question is whether its mistakes turn into fluent wrong words.
+
+Cost: my quote to the owner ("about $3 to $5") was low. Four variants are about 3.5 to 4 L40S
+hours, about $7 on demand ($1.86 an hour); the hour cap is 6 ($11.20 at most).
+
+### Step 2: rate penalty (decided by the owner, not started)
+
+Owner, 2026-12-14, on the encoder survivor of step 1:
+
+1. Prior conditioning: "Condition on the preceding text using the generator pretraining
+   prompt/continuation split (median ~60 tokens, ~10% empty prompts), using frozen SmolLM2 token
+   embeddings + a lightweight 2-layer causal prefix encoder."
+2. Penalty sweep: "Sweep beta in {0.02, 0.08} (normalized per text token), warmed linearly from 0
+   after step 3,000 with 50% nested dropout kept on. Compute the rate loss against a
+   differentiable soft-assignment distribution (p_soft from codebook distances) while keeping
+   hard quantization for reconstruction so the rate gradient reaches the encoder cleanly. Kill a
+   run early if benchmark token reconstruction falls under 99.3% or L1-4 active codebook usage
+   drops below 25%."
+3. Reporting: "Compare L1-10 nats/token directly against `fine-15lv` (5.82 baseline) and report
+   cross-answer L1 agreement above different-question chance (+13.1% baseline for AR0 vs. AR1)."
+
+Still to settle when step 2 is built, and to be asked rather than guessed: the prior's own size
+and whether it sees coarser levels of the same answer (the pasted plan said a 2-layer prior),
+the temperature of the soft assignment, and the size of the probe generators that read out
+nats per token (the pasted plan said 8 layers).
 
 ## Tokenizer-side check (`scripts/code_swap.py`, 03:42 to 04:13 Central 2026-12-14, CPU, $0)
 
