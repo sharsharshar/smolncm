@@ -13,7 +13,19 @@ There are two rules; the owner confirmed on 2026-12-09 that "three" was a typo.
    not show a pulse within the box, pause and escalate with a diagnosis (bug, variance or dead
    end) before spending another dollar on variants.
 
-## Where things stand (2026-12-14): nothing is running; Run 2 is scored and the tokenizer direction is paused for the owner
+## Where things stand (2026-12-14): experiments are closed; the paper write-up is next
+
+- Closed out by the owner, 2026-12-14 about 18:05 Central. Before the Run 2 result: "so if this
+  doesn't work we're closing out everything and writing the paper, correct?" After it, on my
+  recommendation to close the tokenizer direction: "yeah, just close everything out". Nothing is
+  running, nothing is queued, and no new training run is to be proposed. What is closed without
+  having been run, to be disclosed in the paper as not tried: teacher variants (the 10B AR as
+  teacher, a sampled teacher), rollout plus distillation, 10B pretraining for the NCM,
+  teacher-free option 3, and for the tokenizer a higher penalty weight, a penalty without the
+  encoder, a probe on `gen-12lv`'s tokenizer and any full-length encoder tokenizer or generator.
+- For the paper: the main table is "Phase 4 result" below; the ablations are listed in
+  `DESIGN.md` with their records in this file; the framing choices still open are under
+  "Decisions waiting on the owner" near the end.
 
 - The 2026-12-08 directive is finished: gates 1 and 3 signed off, gate 2 closed by the owner as
   a negative ablation, phase 4 done (the distilled model holds on a second seed).
@@ -25,8 +37,8 @@ There are two rules; the owner confirmed on 2026-12-09 that "three" was a typo.
 - Best NCM for the paper: distilled from the 1B AR, mean of two seeds: ROUGE-L 0.257,
   perplexity 25.7, doubled words 4.8%, judge against the AR 0.23 (plain 0.242, 46.5, 5.9%,
   0.19; AR 0.298). Main table with parameters and FLOPs: "Phase 4 result" below.
-- Still paused by the directive and not asked for since: teacher variants, rollout plus
-  distillation, 10B pretraining.
+- Teacher variants, rollout plus distillation and 10B pretraining were paused by the directive,
+  never asked for again, and are closed with the rest (first bullet).
 - Correction (2026-12-14): the AR's perplexity was listed here as owed. It is not: the corrected
   1B AR answers were scored on 2026-12-02 (7.1 seed 0, 7.2 seed 1; "Read this first" section).
   The phase 4 table's "not rescored here" cell is 7.1.
@@ -45,10 +57,10 @@ There are two rules; the owner confirmed on 2026-12-09 that "three" was a typo.
   on both), and both arms rebuild 99.17% of benchmark tokens at this length, under the 99.3%
   line. The larger finding: the encoder tokenizer's codes cost the probe 38% more than the
   current tokenizer's, so even with the penalty they are 30% dearer. The direction's two runs
-  are used ($14.80 of the $30 box). Paused under rule 2 with a diagnosis ("Run 2 result" below);
-  nothing further launches without the owner.
+  are used ($14.80 of the $30 box). Diagnosis under rule 2 in "Run 2 result" below. The owner
+  closed the direction; the screen and this test go in the paper as ablations.
 
-## Tokenizer direction (owner, 2026-12-14): both runs used, paused for the owner
+## Tokenizer direction (owner, 2026-12-14): both runs used, closed by the owner
 
 Where it came from. The owner pasted an outside plan with two bets: a structural cleanup (a
 2-layer encoder inside each region, a 4-layer decoder, no levels 11 to 15 or a tiny refinement
@@ -338,7 +350,8 @@ tokenizer without the encoder; a probe on `gen-12lv`'s tokenizer (the same sched
 encoder, which would isolate the encoder's cost); any full-length tokenizer or generator; the
 six benchmark metrics (no answer-generating model was trained in this direction). Recommendation:
 close the direction and record the screen and this test as ablations in the paper. Asked of the
-owner 17:20 Central 2026-12-14.
+owner 17:20 Central 2026-12-14. Owner, about 18:05 Central: "yeah, just close everything out".
+The direction is closed at $14.80.
 
 ### Step 2: the owner's first settings (superseded where Run 2 above differs)
 
@@ -4846,7 +4859,14 @@ The 2026-12-08 directive at the top of this file replaces the 2026-12-05 list. W
 and where it went: the distilled model's second seed is phase 4; the speed rebuild and the cheap
 leftovers are phase 1; teacher variants, rollout plus distillation and 10B are paused.
 
+2026-12-14: the owner closed out all experiments ("yeah, just close everything out"). The one
+next step is the paper write-up. No run is queued and the paused items above are closed, not run.
+
 ## Decisions waiting on the owner (2026-12-05)
+
+Note, 2026-12-14 close-out: the experiments these items could have led to are closed (teacher
+variants, rollout with distillation, a verifier). What remains open is paper framing only: which
+NCM row is the main one, and whether guidance is in the headline setting.
 
 - Does the paper's main NCM row become the distilled model? It is the best NCM (0.257, 0.267 with
   guidance; judge 0.23 against the AR, 0.54 against the plain NCM) but it needs a trained AR,
